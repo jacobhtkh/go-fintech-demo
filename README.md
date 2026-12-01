@@ -1,6 +1,8 @@
-# `go-fintech-demo`: Double-Entry Ledger, Webhook Retry Engine & `go2ts` Contract Generator
+# Idempotent Payment Ledger, Transactional Outbox & `go2ts` AST Generator
 
 A backend engineering monorepo built in **Go** and **PostgreSQL**, demonstrating how modern payment systems handle **concurrent money movement**, **idempotent network retries**, **transactional outbox event delivery**, and **automated Go-to-TypeScript contract generation**.
+
+The idea is to produce a demo version of how something like Stripe works as a fun project to practice and demonstrate my understanding of Go and its real life applications.
 
 ---
 
