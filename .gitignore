@@ -1,0 +1,14 @@
+# Go
+/go2ts
+/api
+*.test
+*.out
+coverage.*
+
+# Node
+client-demo/node_modules/
+
+# OS / editor / secrets
+.DS_Store
+.vscode/
+.env

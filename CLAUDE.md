@@ -16,8 +16,8 @@ A production-grade portfolio monorepo demonstrating backend engineering in Go an
 
 ## Strict Architectural & Coding Rules
 
-- **Go Idioms & Dependencies:** Use Go 1.22+ (`net/http` method+path routing, `log/slog` structured logging). Explicit error wrapping (`fmt.Errorf("...: %w", err)`) and `errors.Is`. Do not use ORMs or heavy web frameworks—use `github.com/jackc/pgx/v5/pgxpool` directly with explicit SQL.
-- **Money Safety:** Store and transmit money strictly as `int64` in smallest minor units (e.g., pence/cents) + 3-letter ISO 4217 currency code (`GBP`, `USD`, `EUR`, `JPY`). Use `github.com/shopspring/decimal` only for parsing/formatting decimal strings. Never use `float64` for money.
+- **Go Idioms & Dependencies:** `go.mod` is the source of truth for the minimum Go version (≥ 1.22). Use stdlib `net/http` method+path routing (`"POST /transfers"`) and `log/slog` structured logging—never third-party routers or loggers. Explicit error wrapping (`fmt.Errorf("...: %w", err)`) and `errors.Is`. Do not use ORMs or heavy web frameworks—use `github.com/jackc/pgx/v5/pgxpool` directly with explicit SQL.
+  `- **Money Safety:** Store and transmit money strictly as `int64` in smallest minor units (e.g., pence/cents) + 3-letter ISO 4217 currency code (`GBP`, `USD`, `EUR`, `JPY`). Use `github.com/shopspring/decimal`only for parsing/formatting decimal strings. Never use`float64` for money.
 - **Idempotency & Fencing Tokens:**
   - `claimIdempotencyKey` uses `INSERT ... ON CONFLICT (key) DO UPDATE SET locked_until = EXCLUDED.locked_until, lease_version = idempotency_keys.lease_version + 1 WHERE status = 'IN_PROGRESS' AND locked_until <= NOW() RETURNING ...`.
   - `completeIdempotencyKey` runs inside `tx` with `UPDATE idempotency_keys SET status = 'COMPLETED', response_code = $2, response_body = $3 WHERE key = $1 AND lease_version = $4`. If `tag.RowsAffected() == 0`, return `ErrLeaseLost` so `defer tx.Rollback(ctx)` aborts the zombie worker.

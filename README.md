@@ -76,7 +76,63 @@ sequenceDiagram
 
 ## Quick Start (One-Command Demo & Tests)
 
-**Prerequisites:** Go 1.22+, Docker, and Node.js 20+.
+### Prerequisites
+
+| Tool                | Version                         | Check                    |
+| :------------------ | :------------------------------ | :----------------------- |
+| Go                  | 1.22+ (tested on 1.27)          | `go version`             |
+| Node.js             | 20+ (tested on 24)              | `node --version`         |
+| Docker + Compose v2+ | Docker Desktop **running**      | `docker compose version` |
+| make                | any (macOS: `xcode-select --install`) | `make --version`   |
+
+Ports **`5439`** (PostgreSQL) and **`8088`** (API) must be free.
+
+### Installing Docker
+
+`make demo` (via `docker compose`) and `make test` (via testcontainers) both need a running Docker engine. Docker Desktop bundles the engine and the `docker compose` plugin (v2+; the legacy standalone `docker-compose` v1 is not supported).
+
+| Platform | Install                                                                                                                                       | Then                                                                                                                          |
+| :------- | :-------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------- |
+| macOS    | `brew install --cask docker` or download [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/) (pick Apple Silicon or Intel) | Open **Docker.app** once to finish setup; wait for the whale icon in the menu bar to show "running".                          |
+| Windows  | `winget install Docker.DockerDesktop` or download [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/)  | Choose the **WSL2 backend** during setup, then in **Settings → Resources → WSL integration** enable your Ubuntu distro.         |
+| Linux    | Install [Docker Engine](https://docs.docker.com/engine/install/) + the `docker-compose-plugin` package (Docker Desktop is optional)             | Add yourself to the `docker` group (`sudo usermod -aG docker $USER`) and log out/in so Docker runs without `sudo`.            |
+
+Verify with:
+
+```bash
+docker info              # should print server details, not "Cannot connect to the Docker daemon"
+docker compose version   # should print v2.x or later
+```
+
+> **Licensing:** Docker Desktop is free for personal use, education, and small businesses; larger organisations need a paid subscription. Lightweight alternatives such as [OrbStack](https://orbstack.dev) (macOS) or [Colima](https://github.com/abiosoft/colima) also work, though testcontainers may need `DOCKER_HOST` pointed at their socket.
+
+**Using [asdf](https://asdf-vm.com)?** Tested versions are pinned in `.tool-versions`:
+
+```bash
+asdf plugin add golang
+asdf plugin add nodejs
+asdf install
+```
+
+### Windows Users
+
+The `Makefile` targets POSIX shells (macOS/Linux). Windows doesn't include `make`, and even with `make` installed, the recipes use shell features (`trap`, background `&` jobs, `rm -rf`) that `cmd.exe` and PowerShell don't support.
+
+| Option                                                                 | Status     | Why                                                                                                                                                                                                                                       |
+| :--------------------------------------------------------------------- | :--------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **[WSL2](https://learn.microsoft.com/windows/wsl/install)** (Ubuntu)   | ✅ Recommended | A real Linux environment, so every command in this README works unchanged. Enable Docker Desktop's **WSL integration** and Docker, `docker compose`, and testcontainers all work inside WSL. Matches the Linux environment Go backends run in production. |
+| Git Bash + `make` (`choco install make` / `scoop install make`)        | ⚠️ Partial | Git Bash provides a POSIX shell, so simple targets (`make generate`, `make test`) work. Process cleanup in `make demo` (`trap`, background jobs) can be unreliable on Windows.                                                              |
+| Native PowerShell / `cmd.exe` + `make`                                 | ❌ Unsupported | The recipes would need Windows-specific branches.                                                                                                                                                                                 |
+| Run the underlying commands manually                                   | ✅ Works   | Go, Docker, and Node all run natively on Windows. You lose the `make` shortcuts but can run e.g. `go run ./cmd/go2ts ...` and `go test ./...` directly (see `Makefile` for each target's commands).                                       |
+
+> **Why WSL2 matters for `make test`:** Go's race detector (`go test -race`) requires **cgo**, which needs a C compiler. On Linux/WSL2 that's a single `sudo apt install build-essential`; on native Windows it requires installing and configuring MinGW-w64 and setting `CGO_ENABLED=1`. Without it, `-race` fails to build—one more reason to use WSL2.
+
+### Setup
+
+```bash
+git clone https://github.com/jacobhtkh/go-fintech-demo.git
+cd go-fintech-demo
+```
 
 ### Run the Full End-to-End Live Demo (`make demo`)
 
@@ -109,6 +165,23 @@ Uses `testcontainers-go` and `httptest.NewServer` to spin up ephemeral PostgreSQ
 ```bash
 make test
 ```
+
+### Regenerate TypeScript Types (`make generate`)
+
+After editing any `models.go` DTO, regenerate the client contract:
+
+```bash
+make generate
+```
+
+### Troubleshooting
+
+| Symptom                                       | Fix                                                                 |
+| :-------------------------------------------- | :------------------------------------------------------------------ |
+| `Cannot connect to the Docker daemon`         | Start Docker Desktop (`make test` and `make demo` both need it).    |
+| `port is already allocated` (`5439`/`8088`)   | Find the process with `lsof -i :5439` (or `:8088`) and stop it.     |
+| `go: go.mod requires go >= 1.22`              | Upgrade Go (`brew upgrade go`, or `asdf install` if using asdf).    |
+| `docker-compose: command not found` / `--wait` unknown | Use the `docker compose` plugin (v2+, bundled with Docker Desktop). |
 
 ---
 
@@ -150,6 +223,7 @@ go-fintech-demo/
 │   ├── api.generated.ts     # Generated by `go2ts`
 │   ├── demo.ts              # End-to-end TypeScript client verification script
 │   └── package.json
+├── .tool-versions           # Pinned Go & Node versions for asdf users
 ├── docker-compose.yml       # PostgreSQL 16 (port 5439) with healthcheck
 ├── Makefile                 # `make generate`, `make test`, `make demo`
 ├── CLAUDE.md                # Architectural context & coding conventions
