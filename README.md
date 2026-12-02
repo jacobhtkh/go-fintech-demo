@@ -59,6 +59,19 @@ sequenceDiagram
   go install github.com/jacobhtkh/go-fintech-demo/cmd/go2ts@latest
   ```
 
+#### Design Trade-Off: Parsing Source Text vs. Importing Packages
+
+`go2ts` reads DTO files as **source text** via `go/parser` (building an AST) rather than importing the packages and inspecting compiled types with `reflect`. To the parser, `ID uuid.UUID` is just a `SelectorExpr` (`uuid` + `.` + `UUID`)—it never loads the `uuid` module.
+
+| ✅ Benefits                                                                                               | ⚠️ Limitations                                                                                                         |
+| :------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
+| Pure stdlib—zero dependency on `internal/ledger`, `uuid`, or any other package being generated           | No real type information: `uuid.UUID` / `time.Time` → `string` are explicit **name-matching rules**, not type resolution |
+| Works on any syntactically valid Go file without compiling it (or its dependencies)                      | Type aliases (`type ID = uuid.UUID`) and named types need their own rules                                            |
+| Installable via `go install` and reusable across any project, not just this repo                        | Types declared in files that aren't passed via `-in` are not followed                                                 |
+| Fast and deterministic: no build step, no network, alphabetical output yields stable diffs              | `int64` → `number` is exact only up to 2⁵³ (≈ £90 trillion in pence)—ample for balances, but a known boundary         |
+
+Heavier tools (e.g. `tygo`) resolve full type information via `golang.org/x/tools/go/packages`; for a fixed set of DTO files, the stdlib-only approach keeps the generator dependency-free and trivially extractable.
+
 ### 2. Idempotent Double-Entry Ledger (`internal/ledger`)
 
 - **Zero Floating-Point Money:** All amounts are stored and transmitted as `int64` in the currency's smallest minor unit (e.g., pence/cents) paired with an ISO 4217 currency code (`GBP`, `USD`, `EUR`, `JPY`), using `shopspring/decimal` strictly at string-parsing boundaries.
