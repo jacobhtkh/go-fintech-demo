@@ -209,6 +209,38 @@ make generate
 
 ---
 
+## Future Work: Cross-Currency (FX) Transfers
+
+Transfers currently require both accounts to share a currency; mismatches are rejected with `422 currency_mismatch`. This is a deliberate scope decision—the core focuses on getting single-currency locking, idempotency, outbox delivery, and reconciliation fully correct first. Supporting FX would require:
+
+**1. Per-currency double-entry via house FX accounts.** Amounts in different currencies can't be summed, so a GBP → USD transfer writes **four** entries through platform-owned FX accounts, and each currency balances to zero independently:
+
+| Account           | Amount | Currency |
+| :---------------- | -----: | :------- |
+| Alice             |  -1000 | GBP      |
+| FX_GBP (platform) |  +1000 | GBP      |
+| FX_USD (platform) |  -1270 | USD      |
+| Bob               |  +1270 | USD      |
+
+Reconciliation becomes `SUM(amount) GROUP BY currency = 0`.
+
+**2. Locked quotes.** Rates move, so the client first requests a short-lived quote, then executes against it:
+
+```text
+POST /fx/quotes   { "from": "GBP", "to": "USD", "amount": 1000 }
+  → { "quote_id": "…", "rate": "1.2700", "target_amount": 1270, "expires_at": "…+30s" }
+
+POST /transfers   { …, "quote_id": "…" }   → 422 quote_expired if past expires_at
+```
+
+A retried transfer (same `Idempotency-Key`) must reuse the same quote, never re-price.
+
+**3. Exact rate arithmetic and explicit rounding.** Rates are stored as decimal strings (never `float64`) and applied with `shopspring/decimal`. Converting between currencies with different minor units (e.g. GBP has 2, JPY has 0) produces fractions that must be rounded with a documented mode (e.g. banker's rounding), with the remainder retained by the platform—every pair covered by table-driven tests.
+
+**4. Lock ordering across four rows.** Customer and house FX account rows are all locked via `SELECT ... FOR UPDATE` in sorted UUID order, preserving the existing deadlock-free guarantee.
+
+---
+
 ## Production CI/CD Integration (Multi-Repo Workflow)
 
 While this portfolio repository uses a monorepo layout so reviewers can run `make demo` with a single command, in a multi-repo production setup `go2ts` integrates directly into GitHub Actions to update a client (e.g frontend, backend server) repo using it:
