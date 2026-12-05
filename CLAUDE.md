@@ -11,7 +11,7 @@ A production-grade portfolio monorepo demonstrating backend engineering in Go an
 
 1. **`go2ts` CLI (`cmd/go2ts`, `internal/go2ts`):** Standard-library AST parser reading comma-separated Go DTO files (`internal/ledger/models.go,internal/webhook/models.go`) and outputting TypeScript interfaces (`client-demo/api.generated.ts`).
 2. **Idempotent Double-Entry Ledger (`internal/ledger`):** ACID PostgreSQL ledger using `pgx/v5`, minor-unit `int64` money (zero floats), deterministic UUID lock ordering (`SELECT ... FOR UPDATE`), and atomic `Idempotency-Key` claiming with `locked_until` leases + monotonic `lease_version` fencing tokens.
-3. **Transactional Outbox & Webhook Retry Engine (`internal/webhook`):** Outbox poller (`SELECT ... FOR UPDATE SKIP LOCKED`), bounded Go worker pool over channels, `HMAC-SHA256` payload signing (`X-Webhook-Signature`), exponential backoff + jitter, Dead-Letter Queue (DLQ), and `POST /webhooks/{id}/replay`.
+3. **Transactional Outbox & Webhook Retry Engine (`internal/webhook`):** Outbox poller (`SELECT ... FOR UPDATE SKIP LOCKED`), bounded Go worker pool over channels, `HMAC-SHA256` payload signing (`X-Webhook-Signature`), exponential backoff + jitter, Dead-Letter Queue (DLQ), and `POST /webhook-events/{id}/replay`.
 4. **One-Command Demo & Race Suite (`client-demo/` + `Makefile`):** Self-contained `make test` (`go test -race -v ./...`) and `make demo`.
 
 ## Strict Architectural & Coding Rules

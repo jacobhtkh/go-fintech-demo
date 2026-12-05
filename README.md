@@ -83,7 +83,7 @@ Heavier tools (e.g. `tygo`) resolve full type information via `golang.org/x/tool
 
 - **Atomic Event Publishing:** `transfer.settled` events are inserted into `webhook_events` inside the **exact same `pgx.Tx`** as the ledger entries—guaranteeing settled transfers never lose their downstream notification.
 - **Concurrent Worker Pool:** Uses `SELECT ... FOR UPDATE SKIP LOCKED` to claim due events safely across a bounded Go worker pool over channels.
-- **Cryptographic Signing, Backoff & DLQ:** Signs payloads with `HMAC-SHA256` (`X-Webhook-Signature`), retries `5xx`/timeout failures using exponential backoff + random jitter, moves exhausted events to a **Dead-Letter Queue (`DEAD_LETTERED`)**, and exposes `POST /webhooks/{id}/replay` for manual recovery.
+- **Cryptographic Signing, Backoff & DLQ:** Signs payloads with `HMAC-SHA256` (`X-Webhook-Signature`), retries `5xx`/timeout failures using exponential backoff + random jitter, moves exhausted events to a **Dead-Letter Queue (`DEAD_LETTERED`)**, and exposes `POST /webhook-events/{id}/replay` for manual recovery.
 
 ---
 

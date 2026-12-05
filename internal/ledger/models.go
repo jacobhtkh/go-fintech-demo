@@ -92,3 +92,16 @@ type ErrorResponse struct {
 	Code    ErrorCode `json:"code"`
 	Message string    `json:"message"`
 }
+
+// EventTransferSettled is the webhook event type emitted after a transfer
+// commits. Merchants subscribe to it via WebhookEndpoint.EventTypes.
+const EventTransferSettled = "transfer.settled"
+
+// TransferSettledEvent is the webhook payload (the HTTP request body) sent to
+// merchants. The ledger owns this shape; the webhook engine only sees bytes.
+type TransferSettledEvent struct {
+	ID        uuid.UUID        `json:"id"`
+	Type      string           `json:"type"` // always EventTransferSettled
+	CreatedAt time.Time        `json:"created_at"`
+	Data      TransferResponse `json:"data"`
+}
