@@ -1,0 +1,29 @@
+# Local PostgreSQL for `make demo`. Tests don't use this file: they start their
+# own throwaway container via testcontainers.
+name: go-fintech-demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      # Demo-only credentials for a local, throwaway database. Never reuse
+      # these anywhere real.
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ledger
+      POSTGRES_DB: ledger
+    ports:
+      - "5439:5432" # host:container; 5439 avoids clashing with a local Postgres on 5432
+    volumes:
+      # Every *.sql file here runs once, in name order, on an empty data dir.
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    tmpfs:
+      # Data lives in RAM: every `up` starts empty, so migrations always re-run.
+      - /var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1 forces TCP. During first-start init Postgres only listens
+      # on a Unix socket, so this stays unhealthy until migrations have finished.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ledger -d ledger"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+      start_period: 5s
