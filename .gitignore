@@ -12,3 +12,6 @@ client-demo/node_modules/
 .DS_Store
 .vscode/
 .env
+
+# local builds, e.g. go build -o bin/go2ts ./cmd/go2ts
+/bin/
