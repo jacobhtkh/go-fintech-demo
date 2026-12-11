@@ -25,7 +25,7 @@ sequenceDiagram
         Note over API,DB: Single ACID Transaction (tx.Commit)
         API->>DB: SELECT accounts FOR UPDATE (sorted UUID order)
         API->>DB: UPDATE accounts balances (int64 minor units)
-        API->>DB: INSERT 2 balanced ledger_entries (SUM = 0)
+        API->>DB: INSERT transfers row + 2 balanced ledger_entries (SUM = 0)
         API->>DB: INSERT webhook_events (PENDING outbox row)
         API->>DB: UPDATE idempotency_keys -> COMPLETED (WHERE lease_version = N)
     end
@@ -77,7 +77,7 @@ Heavier tools (e.g. `tygo`) resolve full type information via `golang.org/x/tool
 - **Zero Floating-Point Money:** All amounts are stored and transmitted as `int64` in the currency's smallest minor unit (e.g., pence/cents) paired with an ISO 4217 currency code (`GBP`, `USD`, `EUR`, `JPY`), using `shopspring/decimal` strictly at string-parsing boundaries.
 - **Deadlock Prevention:** Account rows are locked via `SELECT ... FOR UPDATE` in **deterministic lexicographical UUID order** (`firstID < secondID`), eliminating circular deadlocks during simultaneous bidirectional transfers (`Alice ↔ Bob`).
 - **Self-Healing Idempotency & Fencing Tokens:** Uses atomic `INSERT ... ON CONFLICT ... DO UPDATE` with a `locked_until` expiration lease and a monotonic **`lease_version` fencing token**. In-flight duplicate requests receive `409 Conflict` (`Retry-After: 2`); crashed workers can be safely reclaimed after lease expiry without zombie workers overwriting newer state (`RowsAffected() == 0` triggers automatic rollback).
-- **Immutable Audit Trail:** Every settled transfer writes two balanced `ledger_entries` rows (`-Amount` and `+Amount`) summing to `0`, enforced alongside a database-level `CHECK (balance >= 0)` constraint.
+- **Immutable Audit Trail:** Every settled transfer writes one `transfers` header row and two balanced `ledger_entries` rows (`-Amount` and `+Amount`) summing to `0`, enforced alongside a database-level `CHECK (balance >= 0)` constraint.
 
 ### 3. Transactional Outbox & Webhook Retry Engine (`internal/webhook`)
 
@@ -241,6 +241,62 @@ A retried transfer (same `Idempotency-Key`) must reuse the same quote, never re-
 
 ---
 
+## Future Work: Multi-Tenancy (Multiple Merchants)
+
+The demo is deliberately **single-tenant**: one operator owns every account and webhook endpoint, and the API has no authentication. Every `transfer.settled` event is delivered to every active endpoint subscribed to it. Serving many merchants from one deployment would require:
+
+**1. A `merchants` table and ownership columns.** `accounts`, `webhook_endpoints`, and `transfers` gain `merchant_id UUID NOT NULL REFERENCES merchants (id)`, so every row has exactly one owner.
+
+**2. Tenant-scoped event routing (a security requirement, not a feature).** Events must go only to endpoints owned by the merchant whose accounts were involved, otherwise merchant X receives merchant Y's transfers:
+
+```sql
+SELECT id, url, secret FROM webhook_endpoints
+WHERE merchant_id = $1 AND active AND 'transfer.settled' = ANY (event_types);
+```
+
+**3. Authentication and per-merchant idempotency.** Each merchant authenticates with its own API keys, and every query is filtered by the caller's `merchant_id`. Idempotency keys become unique per merchant—`PRIMARY KEY (merchant_id, key)`—so two merchants using the same key (e.g. `order-123`) never collide.
+
+**4. Indexes driven by the new queries.** With thousands of tenants, lookups such as active endpoints per merchant need supporting indexes (e.g. `CREATE INDEX ON webhook_endpoints (merchant_id) WHERE active`), added alongside the queries that need them.
+
+---
+
+## Future Work: Webhook Secret Encryption (KMS)
+
+Webhook signatures use **HMAC-SHA256** (as Stripe, GitHub, and Shopify do), which is symmetric: the server needs the plaintext secret every time it signs a delivery, so secrets cannot be hashed like passwords. In the demo, `webhook_endpoints.secret` is stored as plaintext. It is never serialised to JSON (`json:"-"`) and is returned only once, in the create response. That is acceptable for a local, throwaway database, but in production a database leak (backup, replica, SQL injection) would let an attacker forge webhooks to every merchant. The production design:
+
+**1. Store only ciphertext, encrypted by a KMS key.** The master key never leaves the KMS (AWS KMS, GCP KMS, Vault Transit):
+
+```sql
+secret_ciphertext BYTEA NOT NULL,  -- replaces `secret`
+kms_key_id        TEXT  NOT NULL   -- key/version that encrypted it, for rotation
+```
+
+```text
+Create endpoint:  generate 32 random bytes → KMS.Encrypt → store ciphertext → return plaintext once
+Deliver event:    load ciphertext → KMS.Decrypt (cached) → HMAC-SHA256(secret, timestamp + "." + body)
+```
+
+A 32-byte secret is small enough to encrypt directly with the KMS; larger data would use envelope encryption (a KMS-encrypted data key).
+
+**2. Least-privilege, audited decryption.** Only the delivery workers' service identity may call `Decrypt`, and every call is logged by the KMS.
+
+**3. Short-lived in-memory cache.** Decrypted secrets are cached per endpoint for a few minutes, so deliveries don't pay KMS latency and cost on every request or stop entirely during a brief KMS outage.
+
+**4. Key rotation without downtime.** The master key rotates inside the KMS. Old ciphertexts still decrypt via their recorded `kms_key_id`, and a background job re-encrypts them under the new version.
+
+**5. A pluggable seam in Go.** The webhook engine would depend on a small interface rather than a vendor SDK, with a no-op implementation for local development and tests:
+
+```go
+type SecretCipher interface {
+    Encrypt(ctx context.Context, plaintext []byte) ([]byte, error)
+    Decrypt(ctx context.Context, ciphertext []byte) ([]byte, error)
+}
+```
+
+An alternative is to keep secrets entirely in a secrets manager (Vault, AWS Secrets Manager) and store only a reference (`secret_ref`) in the table. Providers with very large numbers of less-trusted receivers sometimes avoid shared secrets altogether by signing with an **asymmetric** key (Ed25519, as Discord does), so receivers hold only a public key and have nothing to leak.
+
+---
+
 ## Production CI/CD Integration (Multi-Repo Workflow)
 
 While this portfolio repository uses a monorepo layout so reviewers can run `make demo` with a single command, in a multi-repo production setup `go2ts` integrates directly into GitHub Actions to update a client (e.g frontend, backend server) repo using it:
@@ -263,7 +319,7 @@ go-fintech-demo/
 │   ├── ledger/              # ACID transfer service, fencing-token idempotency, minor-unit math
 │   └── webhook/             # SKIP LOCKED poller, worker pool, HMAC signing, backoff & DLQ
 ├── migrations/
-│   └── 001_init.sql         # Isolated `ledger_demo` schema & 5 core tables
+│   └── 001_init.sql         # Isolated `ledger_demo` schema & 6 core tables
 ├── client-demo/
 │   ├── api.generated.ts     # Generated by `go2ts`
 │   ├── demo.ts              # End-to-end TypeScript client verification script

@@ -23,7 +23,7 @@ A production-grade portfolio monorepo demonstrating backend engineering in Go an
   - `completeIdempotencyKey` runs inside `tx` with `UPDATE idempotency_keys SET status = 'COMPLETED', response_code = $2, response_body = $3 WHERE key = $1 AND lease_version = $4`. If `tag.RowsAffected() == 0`, return `ErrLeaseLost` so `defer tx.Rollback(ctx)` aborts the zombie worker.
 - **Database & Port Isolation:**
   - `docker-compose.yml` runs `postgres:16-alpine` on host port **`5439:5432`** (never `5432`) with a `pg_isready` healthcheck.
-  - All 5 tables (`accounts`, `ledger_entries`, `idempotency_keys`, `webhook_endpoints`, `webhook_events`) live inside schema **`ledger_demo`** (`SET search_path TO ledger_demo`).
+  - All 6 tables (`accounts`, `transfers`, `ledger_entries`, `idempotency_keys`, `webhook_endpoints`, `webhook_events`) live inside schema **`ledger_demo`** (`SET search_path TO ledger_demo`).
   - HTTP API runs on port **`8088`**.
   - Integration tests use `github.com/testcontainers/testcontainers-go/modules/postgres` and `net/http/httptest` so `make test` needs zero manual setup.
 - **Monorepo Layout:** Keep `/client-demo` minimal (`api.generated.ts`, `demo.ts`, `package.json` with `tsx` + `typescript`)—no React or Turborepo overhead.
