@@ -81,17 +81,23 @@ func Run(m *testing.M) int {
 	return m.Run()
 }
 
-// New empties every table and returns the shared pool, so each test starts
-// from a clean, migrated database. Tests sharing it must not use t.Parallel.
+// resetSQL returns the database to its just-migrated state: every table empty
+// except the four seeded FUNDING accounts, whose balances go back to zero.
+// (pgx runs multiple statements in one Exec when there are no arguments.)
+const resetSQL = `
+TRUNCATE transfers, ledger_entries, idempotency_keys, webhook_endpoints, webhook_events;
+DELETE FROM accounts WHERE type = 'CUSTOMER';
+UPDATE accounts SET balance = 0;`
+
+// New resets the database and returns the shared pool, so each test starts
+// from a clean, migrated state. Tests sharing it must not use t.Parallel.
 func New(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	if shared == nil {
 		t.Fatal("testdb: call os.Exit(testdb.Run(m)) from this package's TestMain")
 	}
-	_, err := shared.Exec(context.Background(), `TRUNCATE accounts, transfers,
-		ledger_entries, idempotency_keys, webhook_endpoints, webhook_events`)
-	if err != nil {
-		t.Fatalf("testdb: truncate tables: %v", err)
+	if _, err := shared.Exec(context.Background(), resetSQL); err != nil {
+		t.Fatalf("testdb: reset database: %v", err)
 	}
 	return shared
 }

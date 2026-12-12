@@ -9,13 +9,27 @@ SET LOCAL search_path TO ledger_demo; -- unqualified names below go into ledger_
 
 -- One wallet per row, in exactly one currency.
 -- Money is BIGINT minor units (pence/cents), never a float.
+-- type: CUSTOMER wallets can never go negative. A FUNDING account (one per
+-- currency) represents money entering from outside the ledger, so it goes
+-- negative as customers are funded; per currency, all balances sum to zero.
 CREATE TABLE accounts (
     id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    type       TEXT        NOT NULL DEFAULT 'CUSTOMER' CHECK (type IN ('CUSTOMER', 'FUNDING')),
     owner_name TEXT        NOT NULL CHECK (owner_name <> ''),
     currency   TEXT        NOT NULL CHECK (currency IN ('GBP', 'USD', 'EUR', 'JPY')),
-    balance    BIGINT      NOT NULL DEFAULT 0 CHECK (balance >= 0),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    balance    BIGINT      NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT accounts_no_overdraft CHECK (balance >= 0 OR type = 'FUNDING')
 );
+
+-- Exactly one funding account per currency, found by Go via this index.
+CREATE UNIQUE INDEX accounts_one_funding_per_currency ON accounts (currency) WHERE type = 'FUNDING';
+
+INSERT INTO accounts (type, owner_name, currency) VALUES
+    ('FUNDING', 'Platform funding (GBP)', 'GBP'),
+    ('FUNDING', 'Platform funding (USD)', 'USD'),
+    ('FUNDING', 'Platform funding (EUR)', 'EUR'),
+    ('FUNDING', 'Platform funding (JPY)', 'JPY');
 
 -- One row per settled transfer: the "header" whose two ledger_entries are the
 -- line items. Maps 1:1 to TransferResponse. Append-only, like ledger_entries.
