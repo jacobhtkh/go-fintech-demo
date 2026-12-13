@@ -52,8 +52,9 @@ type TransferRequest struct {
 	Reference     string    `json:"reference,omitempty"`
 }
 
-// TransferResponse is returned once a transfer has settled.
-type TransferResponse struct {
+// Transfer is a settled movement of money between two accounts: returned by
+// POST /transfers and embedded as the data of a transfer.settled webhook.
+type Transfer struct {
 	TransferID    uuid.UUID `json:"transfer_id"`
 	FromAccountID uuid.UUID `json:"from_account_id"`
 	ToAccountID   uuid.UUID `json:"to_account_id"`
@@ -100,8 +101,8 @@ const EventTransferSettled = "transfer.settled"
 // TransferSettledEvent is the webhook payload (the HTTP request body) sent to
 // merchants. The ledger owns this shape; the webhook engine only sees bytes.
 type TransferSettledEvent struct {
-	ID        uuid.UUID        `json:"id"`
-	Type      string           `json:"type"` // always EventTransferSettled
-	CreatedAt time.Time        `json:"created_at"`
-	Data      TransferResponse `json:"data"`
+	ID        uuid.UUID `json:"id"`
+	Type      string    `json:"type"` // always EventTransferSettled
+	CreatedAt time.Time `json:"created_at"`
+	Data      Transfer  `json:"data"`
 }

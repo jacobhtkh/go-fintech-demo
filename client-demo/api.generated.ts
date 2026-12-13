@@ -50,15 +50,7 @@ export interface ReplayResponse {
   status: EventStatus;
 }
 
-export interface TransferRequest {
-  amount: number;
-  currency: Currency;
-  from_account_id: string;
-  reference?: string;
-  to_account_id: string;
-}
-
-export interface TransferResponse {
+export interface Transfer {
   amount: number;
   created_at: string;
   currency: Currency;
@@ -68,9 +60,17 @@ export interface TransferResponse {
   transfer_id: string;
 }
 
+export interface TransferRequest {
+  amount: number;
+  currency: Currency;
+  from_account_id: string;
+  reference?: string;
+  to_account_id: string;
+}
+
 export interface TransferSettledEvent {
   created_at: string;
-  data: TransferResponse;
+  data: Transfer;
   id: string;
   type: string;
 }

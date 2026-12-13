@@ -156,7 +156,7 @@ func parseStruct(name string, st *ast.StructType) (Struct, error) {
 // pointers and slices. asString applies the json ",string" option.
 func tsType(expr ast.Expr, asString bool) (string, error) {
 	switch t := expr.(type) {
-	case *ast.Ident: // string, int64, Currency, TransferResponse, ...
+	case *ast.Ident: // string, int64, Currency, Transfer, ...
 		if base, ok := basicTSType(t.Name); ok {
 			if asString {
 				return "string", nil // ",string": 1000 is sent as "1000"
