@@ -206,6 +206,7 @@ make generate
 | **Database Access**         | `pgx/v5` with explicit SQL (no ORM)                     | ORMs obscure lock acquisition order and transaction boundaries. Explicit SQL makes `FOR UPDATE`, `SKIP LOCKED`, and `ON CONFLICT` transparent and auditable.                          |
 | **Webhook Publishing**      | PostgreSQL Transactional Outbox (`SKIP LOCKED`)         | Avoids dual-write inconsistencies between PostgreSQL and an external message broker while keeping external HTTP latency completely outside database transactions.                     |
 | **Schema & Port Isolation** | Host port `5439` + `ledger_demo` schema                 | Ensures `make demo` runs safely out-of-the-box without colliding with existing local PostgreSQL services on `5432` or `public` tables.                                                |
+| **Account Funding**         | One `FUNDING` system account per currency               | Initial balances are real transfers from a system account (allowed to go negative), so every balance equals `SUM(ledger_entries)` and each currency's balances sum to `0`. **Cost:** every funded account creation locks that one row, so funding is serialised per currency. Fine for a demo; at high volume, shard funding across several accounts per currency or batch it. |
 
 ---
 
