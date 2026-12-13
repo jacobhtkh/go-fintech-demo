@@ -298,6 +298,33 @@ An alternative is to keep secrets entirely in a secrets manager (Vault, AWS Secr
 
 ---
 
+## Future Work: Authentication (Per-Merchant API Keys)
+
+The demo protects the API with a **single static API key**: the server reads `LEDGER_API_KEY` from the environment (refusing to start if it is empty), every request must send `Authorization: Bearer <key>`, and the header is compared in constant time (`crypto/subtle`). Missing or wrong keys get `401 unauthorized` with a deliberately generic message. `make demo` generates a fresh random key per run, so no secret is ever written to disk or committed, and the server listens on `127.0.0.1` only. That is enough for a single-tenant demo, but production needs:
+
+**1. Hashed, per-merchant secret keys (Stripe-style).** Keys are issued per merchant, shown **once** at creation, and only a hash is stored:
+
+```sql
+CREATE TABLE api_keys (
+    id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    merchant_id UUID        NOT NULL REFERENCES merchants (id),
+    prefix      TEXT        NOT NULL UNIQUE,  -- e.g. "sk_live_ab12": safe to show in dashboards and logs
+    key_hash    BYTEA       NOT NULL,         -- SHA-256 of the full key; the key itself is never stored
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    revoked_at  TIMESTAMPTZ                   -- revoke without deleting, for audit
+);
+```
+
+A fast hash (SHA-256) is appropriate here, unlike passwords: keys are 32 random bytes, so they cannot be guessed or brute-forced, and every request stays cheap to authenticate.
+
+**2. Middleware supplies the trusted caller identity.** Authentication resolves the key to a `merchant_id` and attaches it to the request context. Handlers scope every query with it (`WHERE id = $1 AND merchant_id = $2`) and never accept a merchant ID from the URL or body, which prevents IDOR-style access to other merchants' data. Resources owned by someone else return `404`, not `403`, so their existence isn't revealed.
+
+**3. Rotation and revocation.** Merchants can hold two active keys during rotation, revoke a leaked key instantly (`revoked_at`), and see each key's prefix and last-used time.
+
+**Why not JWTs?** Short-lived signed tokens suit user-facing apps and delegated third-party access (OAuth). For server-to-server payment APIs, long-lived secret keys over TLS are the industry norm (Stripe, Adyen), optionally strengthened with request signing (HMAC over method, path, body, and timestamp) or mutual TLS for bank-grade integrations.
+
+---
+
 ## Production CI/CD Integration (Multi-Repo Workflow)
 
 While this portfolio repository uses a monorepo layout so reviewers can run `make demo` with a single command, in a multi-repo production setup `go2ts` integrates directly into GitHub Actions to update a client (e.g frontend, backend server) repo using it:
