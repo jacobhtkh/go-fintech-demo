@@ -39,7 +39,7 @@ func validateCreateAccount(req CreateAccountRequest) (ownerName string, err erro
 	if ownerName == "" {
 		return "", fmt.Errorf("%w: owner_name is required", ErrInvalidRequest)
 	}
-	if _, err := req.Currency.Exponent(); err != nil {
+	if _, err = req.Currency.Exponent(); err != nil {
 		return "", err // ErrUnknownCurrency
 	}
 	if req.InitialBalance < 0 {

@@ -30,7 +30,7 @@ sequenceDiagram
         API->>DB: UPDATE idempotency_keys -> COMPLETED (WHERE lease_version = N)
     end
 
-    API-->>TS: 200 OK (Transfer)
+    API-->>TS: 201 Created (Transfer)
 
     loop Background Outbox Poller
         Worker->>DB: SELECT ... FOR UPDATE SKIP LOCKED
