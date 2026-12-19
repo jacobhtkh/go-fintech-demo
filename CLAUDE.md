@@ -17,6 +17,7 @@ A production-grade portfolio monorepo demonstrating backend engineering in Go an
 ## Strict Architectural & Coding Rules
 
 - **Go Idioms & Dependencies:** `go.mod` is the source of truth for the minimum Go version (≥ 1.22). Use stdlib `net/http` method+path routing (`"POST /transfers"`) and `log/slog` structured logging—never third-party routers or loggers. Explicit error wrapping (`fmt.Errorf("...: %w", err)`) and `errors.Is`. Do not use ORMs or heavy web frameworks—use `github.com/jackc/pgx/v5/pgxpool` directly with explicit SQL.
+- **Concurrency Tools:** `golang.org/x/sync/errgroup` (Go-team maintained) is used only to orchestrate long-lived components in `cmd/api/main.go` (HTTP server + webhook engine under `signal.NotifyContext`: first failure or SIGINT/SIGTERM cancels the shared context, then `g.Wait()` before closing the pool). The webhook worker pool stays hand-built with channels + `sync.WaitGroup.Go`, and tests (including the 50-goroutine stress suite) use `wg.Go` so every failure is reported rather than only the first. `internal/go2ts` stays pure stdlib.
 - **Money Safety:** Store and transmit money strictly as `int64` in smallest minor units (e.g., pence/cents) + 3-letter ISO 4217 currency code (`GBP`, `USD`, `EUR`, `JPY`). Use `github.com/shopspring/decimal` only for parsing/formatting decimal strings. Never use `float64` for money.
 - **Idempotency & Fencing Tokens:**
   - `claimIdempotencyKey` uses `INSERT ... ON CONFLICT (key) DO UPDATE SET locked_until = EXCLUDED.locked_until, lease_version = idempotency_keys.lease_version + 1 WHERE status = 'IN_PROGRESS' AND locked_until <= NOW() RETURNING ...`.
@@ -35,5 +36,5 @@ Follow the 5-milestone order strictly, writing table-driven unit tests (`t.Run`)
 1. Milestone 1: `go2ts` AST parser + `parser_test.go`
 2. Milestone 2: `docker-compose.yml`, `migrations/001_init.sql`, and `internal/ledger/money.go`
 3. Milestone 3: `internal/ledger` ACID transfer service, fencing-token idempotency, and `net/http` handlers
-4. Milestone 4: `internal/webhook` `SKIP LOCKED` poller, worker pool, HMAC signing, backoff/DLQ, replay endpoint, and graceful shutdown
+4. Milestone 4: `internal/webhook` `SKIP LOCKED` poller, worker pool, HMAC signing, backoff/DLQ, replay endpoint, and graceful shutdown (webhook engine joins the HTTP server in `main.go`'s `errgroup`)
 5. Milestone 5: 50-goroutine `go test -race` stress suite, `client-demo/demo.ts`, and `Makefile`
