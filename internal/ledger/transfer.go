@@ -118,18 +118,17 @@ type TransferResult struct {
 // asBusinessRejection reports whether err is a business rejection (a definitive
 // "no" that is saved against the Idempotency-Key and replayed on every retry)
 // and, if so, the response to send. Anything else (database errors, timeouts)
-// is not saved, so a retry can run.
+// is not saved, so a retry can run. The response itself comes from
+// errorResponseFor, so saved and unsaved errors are formatted identically.
 func asBusinessRejection(err error) (statusCode int, response ErrorResponse, ok bool) {
-	switch {
-	case errors.Is(err, ErrAccountNotFound):
-		return http.StatusNotFound, ErrorResponse{Code: ErrCodeAccountNotFound, Message: err.Error()}, true
-	case errors.Is(err, ErrCurrencyMismatch):
-		return http.StatusUnprocessableEntity, ErrorResponse{Code: ErrCodeCurrencyMismatch, Message: err.Error()}, true
-	case errors.Is(err, ErrInsufficientFunds):
-		return http.StatusUnprocessableEntity, ErrorResponse{Code: ErrCodeInsufficientFunds, Message: err.Error()}, true
-	default:
+	isRejection := errors.Is(err, ErrAccountNotFound) ||
+		errors.Is(err, ErrCurrencyMismatch) ||
+		errors.Is(err, ErrInsufficientFunds)
+	if !isRejection {
 		return 0, ErrorResponse{}, false
 	}
+	statusCode, response = errorResponseFor(err)
+	return statusCode, response, true
 }
 
 // runClaimedTransfer performs the transfer for a key we hold the lease on. The
