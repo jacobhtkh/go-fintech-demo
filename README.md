@@ -76,7 +76,7 @@ Heavier tools (e.g. `tygo`) resolve full type information via `golang.org/x/tool
 
 - **Zero Floating-Point Money:** All amounts are stored and transmitted as `int64` in the currency's smallest minor unit (e.g., pence/cents) paired with an ISO 4217 currency code (`GBP`, `USD`, `EUR`, `JPY`), using `shopspring/decimal` strictly at string-parsing boundaries.
 - **Deadlock Prevention:** Account rows are locked via `SELECT ... FOR UPDATE` in **deterministic lexicographical UUID order** (`firstID < secondID`), eliminating circular deadlocks during simultaneous bidirectional transfers (`Alice ↔ Bob`).
-- **Self-Healing Idempotency & Fencing Tokens:** Uses atomic `INSERT ... ON CONFLICT ... DO UPDATE` with a `locked_until` expiration lease and a monotonic **`lease_version` fencing token**. In-flight duplicate requests receive `409 Conflict` (`Retry-After: 2`); crashed workers can be safely reclaimed after lease expiry without zombie workers overwriting newer state (`RowsAffected() == 0` triggers automatic rollback).
+- **Self-Healing Idempotency & Fencing Tokens:** Uses atomic `INSERT ... ON CONFLICT ... DO UPDATE` with a `locked_until` expiration lease and a monotonic **`lease_version` fencing token**. In-flight duplicate requests receive `409 idempotency_conflict` (`Retry-After: 1`); crashed workers can be safely reclaimed after lease expiry without zombie workers overwriting newer state (`RowsAffected() == 0` triggers automatic rollback).
 - **Immutable Audit Trail:** Every settled transfer writes one `transfers` header row and two balanced `ledger_entries` rows (`-Amount` and `+Amount`) summing to `0`, enforced alongside a database-level `CHECK (balance >= 0)` constraint.
 
 ### 3. Transactional Outbox & Webhook Retry Engine (`internal/webhook`)
@@ -187,6 +187,25 @@ After editing any `models.go` DTO, regenerate the client contract:
 make generate
 ```
 
+### Run the API on Its Own (`go run ./cmd/api`)
+
+The API needs two settings and refuses to start without them. For local development they come from a gitignored `.env` file; real environment variables always take precedence over it.
+
+```bash
+cp .env.example .env                      # DATABASE_URL already points at the compose Postgres
+# set LEDGER_API_KEY in .env, e.g. to the output of: openssl rand -hex 32
+docker compose up -d --wait
+go run ./cmd/api                          # listens on 127.0.0.1:8088; Ctrl+C shuts down gracefully
+```
+
+```bash
+curl -i -H "Authorization: Bearer $YOUR_KEY" \
+     -d '{"owner_name":"Alice","currency":"GBP","initial_balance":10000}' \
+     http://127.0.0.1:8088/accounts
+```
+
+Every response carries an `X-Request-ID` header (yours if you send a valid one, otherwise a generated UUID), and every log line for that request includes it as `request_id`.
+
 ### Troubleshooting
 
 | Symptom                                       | Fix                                                                 |
@@ -207,6 +226,41 @@ make generate
 | **Webhook Publishing**      | PostgreSQL Transactional Outbox (`SKIP LOCKED`)         | Avoids dual-write inconsistencies between PostgreSQL and an external message broker while keeping external HTTP latency completely outside database transactions.                     |
 | **Schema & Port Isolation** | Host port `5439` + `ledger_demo` schema                 | Ensures `make demo` runs safely out-of-the-box without colliding with existing local PostgreSQL services on `5432` or `public` tables.                                                |
 | **Account Funding**         | One `FUNDING` system account per currency               | Initial balances are real transfers from a system account (allowed to go negative), so every balance equals `SUM(ledger_entries)` and each currency's balances sum to `0`. **Cost:** every funded account creation locks that one row, so funding is serialised per currency. Fine for a demo; at high volume, shard funding across several accounts per currency or batch it. |
+
+---
+
+## Client Retry Contract: Handling Unknown Outcomes
+
+Every `POST /transfers` requires an `Idempotency-Key`. What the client should do next depends on the response:
+
+| Response | Meaning | Client action |
+| :------- | :------ | :------------ |
+| `201 Created` | Settled. | Done. A retry with the same key returns the identical body plus `Idempotent-Replayed: true`. |
+| `404 account_not_found`, `422 insufficient_funds` / `currency_mismatch` | A definitive "no". Nothing moved, and the rejection is saved under the key. | Don't retry with this key: it replays the same rejection. Once the cause is fixed (e.g. the account is topped up), start a **new** payment with a new key. |
+| `400 invalid_request`, `422 idempotency_key_reused` | Rejected before running. Nothing moved, nothing saved. | Fix the request. `key_reused` means the key already belongs to a *different* request. |
+| `409 idempotency_conflict` | A request with this key is still running. | Wait `Retry-After` seconds, then retry with the **same** key. |
+| `5xx`, timeout, or dropped connection | **Unknown outcome.** The transfer may or may not have committed. | Retry with the **same** key. If it committed, you get the original `201` replayed; if it didn't, it runs exactly once. |
+
+**Why "unknown" is possible.** The money movement and the saved `201` response commit in one transaction, but a failure can still happen *after* that commit: the request's 15s timeout firing as the response is written, the connection dropping, or the server being killed. The client then sees an error even though the money moved. Server-side, this is safe. Releasing the key only affects keys still `IN_PROGRESS`, so a committed key stays `COMPLETED`, and the same-key retry replays the `201`.
+
+**The one thing a client must never do** after an unknown outcome is retry with a **new** key. That makes it a new payment, so a transfer that already committed would be paid twice. This is why Stripe's SDKs generate the key once per logical payment and reuse it for every automatic retry.
+
+**Why 5xx responses aren't saved under the key.** Stripe saves some 500s because a request may already have called external systems (card networks, banks), which can't be rolled back. Here, everything a transfer does happens inside one PostgreSQL transaction, so any failure before commit rolls back completely and the key is released for a clean retry.
+
+**Asynchronous confirmation.** The `transfer.settled` webhook is written to the outbox inside the same transaction as the ledger entries. It exists if and only if the transfer committed, so a merchant that never retries still learns the true outcome.
+
+**Timeouts are nested so a stuck request can't outlive its lease:**
+
+```text
+lock_timeout 5s < statement_timeout 10s < request timeout 15s (+2s key release) < shutdown drain 20s < idempotency lease 30s
+```
+
+On `SIGINT`/`SIGTERM` the server stops accepting connections and waits for in-flight requests to finish before closing the database pool, so a rolling deploy doesn't cut transfers off mid-transaction.
+
+**In production this would be layered further:**
+- a lookup endpoint (e.g. `GET /transfers?idempotency_key=…`) so a client can check an outcome without retrying
+- a unique client reference per order, enforced by the database
+- daily reconciliation of ledger balances against bank settlement files
 
 ---
 
@@ -244,7 +298,7 @@ A retried transfer (same `Idempotency-Key`) must reuse the same quote, never re-
 
 ## Future Work: Multi-Tenancy (Multiple Merchants)
 
-The demo is deliberately **single-tenant**: one operator owns every account and webhook endpoint, and the API has no authentication. Every `transfer.settled` event is delivered to every active endpoint subscribed to it. Serving many merchants from one deployment would require:
+The demo is deliberately **single-tenant**: one operator owns every account and webhook endpoint, and the whole API shares a single API key. Every `transfer.settled` event is delivered to every active endpoint subscribed to it. Serving many merchants from one deployment would require:
 
 **1. A `merchants` table and ownership columns.** `accounts`, `webhook_endpoints`, and `transfers` gain `merchant_id UUID NOT NULL REFERENCES merchants (id)`, so every row has exactly one owner.
 
@@ -300,7 +354,7 @@ An alternative is to keep secrets entirely in a secrets manager (Vault, AWS Secr
 
 ## Future Work: Authentication (Per-Merchant API Keys)
 
-The demo protects the API with a **single static API key**: the server reads `LEDGER_API_KEY` from the environment (refusing to start if it is empty), every request must send `Authorization: Bearer <key>`, and the header is compared in constant time (`crypto/subtle`). Missing or wrong keys get `401 unauthorized` with a deliberately generic message. `make demo` generates a fresh random key per run, so no secret is ever written to disk or committed, and the server listens on `127.0.0.1` only. That is enough for a single-tenant demo, but production needs:
+The demo protects the API with a **single static API key**: the server reads `LEDGER_API_KEY` from the environment (refusing to start if it is empty), every request must send `Authorization: Bearer <key>`, and the header is compared in constant time (`crypto/subtle`). Missing or wrong keys get `401 unauthorized` with a deliberately generic message. `make demo` generates a fresh random key per run, so no secret is written to disk. For manual runs the key lives in a gitignored `.env`; the committed `.env.example` leaves it blank, so a fresh checkout fails closed. The server listens on `127.0.0.1` only. That is enough for a single-tenant demo, but production needs:
 
 **1. Hashed, per-merchant secret keys (Stripe-style).** Keys are issued per merchant, shown **once** at creation, and only a hash is stored:
 
@@ -352,6 +406,7 @@ go-fintech-demo/
 │   ├── api.generated.ts     # Generated by `go2ts`
 │   ├── demo.ts              # End-to-end TypeScript client verification script
 │   └── package.json
+├── .env.example             # Template for local settings (copy to gitignored .env)
 ├── .tool-versions           # Pinned Go & Node versions for asdf users
 ├── docker-compose.yml       # PostgreSQL 16 (port 5439) with healthcheck
 ├── Makefile                 # `make generate`, `make test`, `make demo`
