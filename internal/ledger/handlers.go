@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Handler serves the ledger's HTTP API on top of a Service.
@@ -143,14 +144,20 @@ func writeJSON(w http.ResponseWriter, r *http.Request, statusCode int, value any
 }
 
 // writeError sends the response errorResponseFor chooses. 500s are logged with
-// the real error (the client only sees "internal server error"), and 409s get
-// a Retry-After header telling the client when to try the same key again.
+// the real error (the client only sees "internal server error"). 409s and
+// 503s get a Retry-After header telling the client when to try the same key
+// again; 503s are also logged as a warning, since frequent lock timeouts mean
+// heavy contention on an account.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	statusCode, response := errorResponseFor(err)
 	switch statusCode {
 	case http.StatusInternalServerError:
 		slog.ErrorContext(r.Context(), "request failed",
 			"method", r.Method, "path", r.URL.Path, "err", err)
+	case http.StatusServiceUnavailable:
+		slog.WarnContext(r.Context(), "request temporarily unavailable",
+			"method", r.Method, "path", r.URL.Path, "err", err)
+		w.Header().Set("Retry-After", retryAfterSeconds)
 	case http.StatusConflict:
 		w.Header().Set("Retry-After", retryAfterSeconds)
 	}
@@ -177,7 +184,21 @@ func errorResponseFor(err error) (statusCode int, response ErrorResponse) {
 		return http.StatusUnprocessableEntity, ErrorResponse{Code: ErrCodeCurrencyMismatch, Message: err.Error()}
 	case errors.Is(err, ErrInsufficientFunds):
 		return http.StatusUnprocessableEntity, ErrorResponse{Code: ErrCodeInsufficientFunds, Message: err.Error()}
+	case isLockTimeout(err):
+		return http.StatusServiceUnavailable, ErrorResponse{Code: ErrCodeUnavailable,
+			Message: "account is busy; retry shortly with the same Idempotency-Key"}
 	default:
 		return http.StatusInternalServerError, ErrorResponse{Code: ErrCodeInternal, Message: "internal server error"}
 	}
+}
+
+// lockNotAvailable is the Postgres error code for lock_timeout expiring while
+// waiting for a row lock (e.g. SELECT ... FOR UPDATE on a busy account).
+const lockNotAvailable = "55P03"
+
+// isLockTimeout reports whether err is a Postgres lock timeout. The
+// transaction has rolled back, so nothing moved and a retry is safe.
+func isLockTimeout(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == lockNotAvailable
 }

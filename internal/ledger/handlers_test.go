@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jacobhtkh/go-fintech-demo/internal/testdb"
 )
 
@@ -321,5 +322,35 @@ func assertErrorResponse(t *testing.T, resp *http.Response, body []byte, wantSta
 	}
 	if errorBody.Code != wantCode {
 		t.Errorf("code = %q, want %q (message: %s)", errorBody.Code, wantCode, errorBody.Message)
+	}
+}
+
+// TestWriteErrorLockTimeout checks that a Postgres lock timeout (wrapped, as
+// the transfer code returns it) becomes a retryable 503 with Retry-After,
+// while other database errors stay a generic 500.
+func TestWriteErrorLockTimeout(t *testing.T) {
+	tests := []struct {
+		name           string
+		err            error
+		wantStatus     int
+		wantCode       ErrorCode
+		wantRetryAfter string
+	}{
+		{"lock timeout is 503", fmt.Errorf("lock account: %w", &pgconn.PgError{Code: lockNotAvailable}),
+			http.StatusServiceUnavailable, ErrCodeUnavailable, retryAfterSeconds},
+		{"other database error is 500", fmt.Errorf("insert: %w", &pgconn.PgError{Code: "23505"}),
+			http.StatusInternalServerError, ErrCodeInternal, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			writeError(recorder, httptest.NewRequest(http.MethodPost, "/transfers", nil), tc.err)
+
+			resp := recorder.Result()
+			assertErrorResponse(t, resp, recorder.Body.Bytes(), tc.wantStatus, tc.wantCode)
+			if got := resp.Header.Get("Retry-After"); got != tc.wantRetryAfter {
+				t.Errorf("Retry-After = %q, want %q", got, tc.wantRetryAfter)
+			}
+		})
 	}
 }

@@ -239,7 +239,8 @@ Every `POST /transfers` requires an `Idempotency-Key`. What the client should do
 | `404 account_not_found`, `422 insufficient_funds` / `currency_mismatch` | A definitive "no". Nothing moved, and the rejection is saved under the key. | Don't retry with this key: it replays the same rejection. Once the cause is fixed (e.g. the account is topped up), start a **new** payment with a new key. |
 | `400 invalid_request`, `422 idempotency_key_reused` | Rejected before running. Nothing moved, nothing saved. | Fix the request. `key_reused` means the key already belongs to a *different* request. |
 | `409 idempotency_conflict` | A request with this key is still running. | Wait `Retry-After` seconds, then retry with the **same** key. |
-| `5xx`, timeout, or dropped connection | **Unknown outcome.** The transfer may or may not have committed. | Retry with the **same** key. If it committed, you get the original `201` replayed; if it didn't, it runs exactly once. |
+| `503 service_unavailable` | An account row stayed locked longer than `lock_timeout` (5s). Rolled back, nothing moved. | Wait `Retry-After` seconds, then retry with the **same** key. |
+| Other `5xx`, timeout, or dropped connection | **Unknown outcome.** The transfer may or may not have committed. | Retry with the **same** key. If it committed, you get the original `201` replayed; if it didn't, it runs exactly once. |
 
 **Why "unknown" is possible.** The money movement and the saved `201` response commit in one transaction, but a failure can still happen *after* that commit: the request's 15s timeout firing as the response is written, the connection dropping, or the server being killed. The client then sees an error even though the money moved. Server-side, this is safe. Releasing the key only affects keys still `IN_PROGRESS`, so a committed key stays `COMPLETED`, and the same-key retry replays the `201`.
 

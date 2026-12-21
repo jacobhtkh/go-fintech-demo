@@ -2,7 +2,7 @@
 
 export type Currency = "EUR" | "GBP" | "JPY" | "USD";
 
-export type ErrorCode = "account_not_found" | "currency_mismatch" | "idempotency_conflict" | "idempotency_key_reused" | "insufficient_funds" | "internal_error" | "invalid_request" | "unauthorized";
+export type ErrorCode = "account_not_found" | "currency_mismatch" | "idempotency_conflict" | "idempotency_key_reused" | "insufficient_funds" | "internal_error" | "invalid_request" | "service_unavailable" | "unauthorized";
 
 export type EventStatus = "DEAD_LETTERED" | "DELIVERED" | "PENDING";
 

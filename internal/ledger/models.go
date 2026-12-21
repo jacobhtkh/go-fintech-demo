@@ -89,6 +89,7 @@ const (
 	ErrCodeInsufficientFunds    ErrorCode = "insufficient_funds"     // 422
 	ErrCodeCurrencyMismatch     ErrorCode = "currency_mismatch"      // 422
 	ErrCodeInternal             ErrorCode = "internal_error"         // 500: details are logged, never sent
+	ErrCodeUnavailable          ErrorCode = "service_unavailable"    // 503: temporary (row lock busy); retry after Retry-After
 )
 
 // ErrorResponse is the JSON body for every non-2xx response.
