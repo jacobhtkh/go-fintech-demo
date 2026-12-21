@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jacobhtkh/go-fintech-demo/internal/testdb"
 )
 
@@ -330,4 +331,62 @@ func mustCreateAccount(t *testing.T, svc *Service, owner string, currency Curren
 		t.Fatalf("create %s: %v", owner, err)
 	}
 	return account
+}
+
+// TestTransferEnqueuesSettledEvent checks the outbox side of a transfer: a
+// settled transfer writes one transfer.settled event describing it, while a
+// same-key replay and a rejected transfer write nothing more.
+func TestTransferEnqueuesSettledEvent(t *testing.T) {
+	pool := testdb.New(t)
+	svc := NewService(pool)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO webhook_endpoints (url, secret, event_types)
+		VALUES ('https://merchant.example/webhooks', repeat('s', 32), ARRAY[$1])`,
+		EventTransferSettled); err != nil {
+		t.Fatalf("insert endpoint: %v", err)
+	}
+	alice := mustCreateAccount(t, svc, "Alice", GBP, 1000)
+	bob := mustCreateAccount(t, svc, "Bob", GBP, 0)
+	const payment = 250 // £2.50; Alice can afford it, unlike the 5000 overdraft below
+	pay := func(key string, amount int64) TransferResult {
+		t.Helper()
+		result, err := svc.Transfer(ctx, key, TransferRequest{
+			FromAccountID: alice.ID, ToAccountID: bob.ID, Amount: amount, Currency: GBP})
+		if err != nil {
+			t.Fatalf("Transfer %s: %v", key, err)
+		}
+		return result
+	}
+
+	settled := pay("event-1", payment)
+	pay("event-1", payment) // same-key replay: no second event
+	if rejected := pay("event-2", 5000); rejected.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("overdraft status = %d, want 422", rejected.StatusCode)
+	}
+
+	rows, err := pool.Query(ctx, `SELECT payload FROM webhook_events WHERE event_type = $1`, EventTransferSettled)
+	if err != nil {
+		t.Fatalf("query outbox: %v", err)
+	}
+	payloads, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+	if err != nil {
+		t.Fatalf("read outbox: %v", err)
+	}
+	if len(payloads) != 1 {
+		t.Fatalf("outbox has %d events, want 1 (only the settled transfer)", len(payloads))
+	}
+
+	var transfer Transfer
+	var event TransferSettledEvent
+	if err := json.Unmarshal(settled.Body, &transfer); err != nil {
+		t.Fatalf("decode transfer: %v", err)
+	}
+	if err := json.Unmarshal(payloads[0], &event); err != nil {
+		t.Fatalf("decode event %s: %v", payloads[0], err)
+	}
+	if event.ID == uuid.Nil || event.Type != EventTransferSettled || !event.CreatedAt.Equal(transfer.CreatedAt) ||
+		event.Data.TransferID != transfer.TransferID || event.Data.Amount != payment {
+		t.Errorf("event = %+v, want a %s event for transfer %+v", event, EventTransferSettled, transfer)
+	}
 }

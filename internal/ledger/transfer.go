@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jacobhtkh/go-fintech-demo/internal/webhook"
 )
 
 var (
@@ -131,6 +132,26 @@ func asBusinessRejection(err error) (statusCode int, response ErrorResponse, ok 
 	return statusCode, response, true
 }
 
+// enqueueTransferSettled writes the transfer.settled webhook event to the
+// outbox inside tx, so merchants are notified if and only if the transfer
+// commits. The payload is marshaled once here and stored as bytes, so every
+// delivery attempt and replay sends (and signs) exactly the same body.
+func enqueueTransferSettled(ctx context.Context, tx pgx.Tx, transfer Transfer) error {
+	payload, err := json.Marshal(TransferSettledEvent{
+		ID:        uuid.New(),
+		Type:      EventTransferSettled,
+		CreatedAt: transfer.CreatedAt,
+		Data:      transfer,
+	})
+	if err != nil {
+		return fmt.Errorf("encode %s event: %w", EventTransferSettled, err)
+	}
+	if _, err := webhook.Enqueue(ctx, tx, EventTransferSettled, payload); err != nil {
+		return err
+	}
+	return nil
+}
+
 // runClaimedTransfer performs the transfer for a key we hold the lease on. The
 // money movement and the saved 201 response commit in one transaction, so a
 // retry can never see one without the other. If our lease was lost meanwhile,
@@ -146,6 +167,9 @@ func (s *Service) runClaimedTransfer(ctx context.Context, claimed lease, req Tra
 	transfer, err := executeTransfer(ctx, tx, req)
 	if err != nil {
 		return TransferResult{}, err // business rejection or database error
+	}
+	if err := enqueueTransferSettled(ctx, tx, transfer); err != nil {
+		return TransferResult{}, err
 	}
 	body, err := json.Marshal(transfer)
 	if err != nil {
