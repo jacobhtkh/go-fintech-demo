@@ -13,8 +13,9 @@ import (
 // Headers sent with every delivery. The receiver recomputes the signature
 // from the timestamp header and the raw body, using its copy of the secret.
 const (
-	TimestampHeader = "X-Webhook-Timestamp" // Unix seconds when the attempt was signed
-	SignatureHeader = "X-Webhook-Signature" // "sha256=" + hex HMAC of timestamp + "." + body
+	TimestampHeader  = "X-Webhook-Timestamp"   // Unix seconds when the attempt was signed
+	SignatureHeader  = "X-Webhook-Signature"   // "sha256=" + hex HMAC of timestamp + "." + body
+	DeliveryIDHeader = "X-Webhook-Delivery-ID" // our outbox row ID; quote it to request a replay
 )
 
 // Sign returns the X-Webhook-Signature value for one delivery attempt:
