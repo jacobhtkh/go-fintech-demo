@@ -52,7 +52,7 @@ sequenceDiagram
 ### 1. `go2ts` AST Struct-to-TypeScript Parser (`cmd/go2ts`, `internal/go2ts`)
 
 - Built with **zero external dependencies** using Go's standard library (`go/parser`, `go/ast`, `reflect`).
-- Parses multiple comma-separated Go DTO files (`internal/ledger/models.go,internal/webhook/models.go`) into a single `client-demo/api.generated.ts` contract.
+- Parses multiple comma-separated Go DTO files (`internal/httpapi/models.go,internal/ledger/models.go,internal/webhook/models.go`) into a single `client-demo/api.generated.ts` contract.
 - Supports primitives, slices (`T[]`), nullable pointers (`T | null`), `omitempty` (`?`), `uuid.UUID`/`time.Time`, and `json:"-"` exclusions.
 - Completely decoupled from business packages can be installed directly via:
   ```bash
@@ -159,7 +159,7 @@ make demo
 
 ```text
 $ make demo
-go run ./cmd/go2ts -in ./internal/ledger/models.go,./internal/webhook/models.go -out ./client-demo/api.generated.ts
+go run ./cmd/go2ts -in ./internal/httpapi/models.go,./internal/ledger/models.go,./internal/webhook/models.go -out ./client-demo/api.generated.ts
 docker compose up -d --wait
 Starting Go Ledger + Webhook Worker on :8088...
 Running TypeScript Client Demo...
@@ -399,7 +399,9 @@ go-fintech-demo/
 │   └── go2ts/               # Standalone CLI entrypoint for Go -> TypeScript AST generator
 ├── internal/
 │   ├── go2ts/               # Pure stdlib AST parser & table-driven unit tests
+│   ├── httpapi/             # Shared error contract (ErrorCode, ErrorResponse) & JSON helpers
 │   ├── ledger/              # ACID transfer service, fencing-token idempotency, minor-unit math
+│   ├── testdb/              # Shared testcontainers Postgres for integration tests
 │   └── webhook/             # SKIP LOCKED poller, worker pool, HMAC signing, backoff & DLQ
 ├── migrations/
 │   └── 001_init.sql         # Isolated `ledger_demo` schema & 6 core tables

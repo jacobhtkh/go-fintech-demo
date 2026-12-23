@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jacobhtkh/go-fintech-demo/internal/httpapi"
 )
 
 var (
@@ -18,7 +19,7 @@ var (
 
 	// ErrInvalidRequest covers malformed input that isn't an amount or
 	// currency problem, e.g. a blank owner name. Handlers map it to 400.
-	ErrInvalidRequest = errors.New("invalid request")
+	ErrInvalidRequest = httpapi.ErrInvalidRequest // shared, so errors.Is matches either name
 )
 
 // Service runs ledger operations (accounts, transfers) against PostgreSQL.

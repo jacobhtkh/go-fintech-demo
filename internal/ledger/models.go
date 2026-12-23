@@ -76,28 +76,6 @@ type LedgerEntry struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-// ErrorCode is a stable, machine-readable error identifier. Clients branch on
-// Code; Message is for humans and may change wording at any time.
-type ErrorCode string
-
-const (
-	ErrCodeInvalidRequest       ErrorCode = "invalid_request"        // 400
-	ErrCodeUnauthorized         ErrorCode = "unauthorized"           // 401: missing or wrong API key
-	ErrCodeAccountNotFound      ErrorCode = "account_not_found"      // 404
-	ErrCodeIdempotencyConflict  ErrorCode = "idempotency_conflict"   // 409: retry after Retry-After
-	ErrCodeIdempotencyKeyReused ErrorCode = "idempotency_key_reused" // 422: key sent with a different request
-	ErrCodeInsufficientFunds    ErrorCode = "insufficient_funds"     // 422
-	ErrCodeCurrencyMismatch     ErrorCode = "currency_mismatch"      // 422
-	ErrCodeInternal             ErrorCode = "internal_error"         // 500: details are logged, never sent
-	ErrCodeUnavailable          ErrorCode = "service_unavailable"    // 503: temporary (row lock busy); retry after Retry-After
-)
-
-// ErrorResponse is the JSON body for every non-2xx response.
-type ErrorResponse struct {
-	Code    ErrorCode `json:"code"`
-	Message string    `json:"message"`
-}
-
 // EventTransferSettled is the webhook event type emitted after a transfer
 // commits. Merchants subscribe to it via WebhookEndpoint.EventTypes.
 const EventTransferSettled = "transfer.settled"

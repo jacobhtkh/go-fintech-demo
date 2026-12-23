@@ -10,7 +10,7 @@ import (
 )
 
 // Sentinel errors, so callers can branch with errors.Is and map them to
-// ErrCodeInvalidRequest.
+// httpapi.ErrCodeInvalidRequest.
 var (
 	ErrUnknownCurrency = errors.New("unknown currency")
 	ErrInvalidAmount   = errors.New("invalid amount")

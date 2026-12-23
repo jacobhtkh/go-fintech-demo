@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jacobhtkh/go-fintech-demo/internal/httpapi"
 	"github.com/jacobhtkh/go-fintech-demo/internal/webhook"
 )
 
@@ -121,12 +122,12 @@ type TransferResult struct {
 // and, if so, the response to send. Anything else (database errors, timeouts)
 // is not saved, so a retry can run. The response itself comes from
 // errorResponseFor, so saved and unsaved errors are formatted identically.
-func asBusinessRejection(err error) (statusCode int, response ErrorResponse, ok bool) {
+func asBusinessRejection(err error) (statusCode int, response httpapi.ErrorResponse, ok bool) {
 	isRejection := errors.Is(err, ErrAccountNotFound) ||
 		errors.Is(err, ErrCurrencyMismatch) ||
 		errors.Is(err, ErrInsufficientFunds)
 	if !isRejection {
-		return 0, ErrorResponse{}, false
+		return 0, httpapi.ErrorResponse{}, false
 	}
 	statusCode, response = errorResponseFor(err)
 	return statusCode, response, true

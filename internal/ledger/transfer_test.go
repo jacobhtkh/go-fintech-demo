@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jacobhtkh/go-fintech-demo/internal/httpapi"
 	"github.com/jacobhtkh/go-fintech-demo/internal/testdb"
 )
 
@@ -80,20 +81,20 @@ func TestTransferRejections(t *testing.T) {
 		name       string
 		req        TransferRequest
 		wantStatus int
-		wantCode   ErrorCode
+		wantCode   httpapi.ErrorCode
 	}{
 		{name: "unknown sender", req: TransferRequest{FromAccountID: uuid.New(), ToAccountID: bob.ID, Amount: 1, Currency: GBP},
-			wantStatus: http.StatusNotFound, wantCode: ErrCodeAccountNotFound},
+			wantStatus: http.StatusNotFound, wantCode: httpapi.ErrCodeAccountNotFound},
 		{name: "unknown receiver", req: TransferRequest{FromAccountID: alice.ID, ToAccountID: uuid.New(), Amount: 1, Currency: GBP},
-			wantStatus: http.StatusNotFound, wantCode: ErrCodeAccountNotFound},
+			wantStatus: http.StatusNotFound, wantCode: httpapi.ErrCodeAccountNotFound},
 		{name: "FUNDING account cannot be a sender", req: TransferRequest{FromAccountID: fundingGBP, ToAccountID: bob.ID, Amount: 1, Currency: GBP},
-			wantStatus: http.StatusNotFound, wantCode: ErrCodeAccountNotFound},
+			wantStatus: http.StatusNotFound, wantCode: httpapi.ErrCodeAccountNotFound},
 		{name: "receiver holds another currency", req: TransferRequest{FromAccountID: alice.ID, ToAccountID: dan.ID, Amount: 1, Currency: GBP},
-			wantStatus: http.StatusUnprocessableEntity, wantCode: ErrCodeCurrencyMismatch},
+			wantStatus: http.StatusUnprocessableEntity, wantCode: httpapi.ErrCodeCurrencyMismatch},
 		{name: "request in another currency", req: TransferRequest{FromAccountID: alice.ID, ToAccountID: bob.ID, Amount: 1, Currency: USD},
-			wantStatus: http.StatusUnprocessableEntity, wantCode: ErrCodeCurrencyMismatch},
+			wantStatus: http.StatusUnprocessableEntity, wantCode: httpapi.ErrCodeCurrencyMismatch},
 		{name: "one penny more than the balance", req: TransferRequest{FromAccountID: alice.ID, ToAccountID: bob.ID, Amount: 1001, Currency: GBP},
-			wantStatus: http.StatusUnprocessableEntity, wantCode: ErrCodeInsufficientFunds},
+			wantStatus: http.StatusUnprocessableEntity, wantCode: httpapi.ErrCodeInsufficientFunds},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -101,7 +102,7 @@ func TestTransferRejections(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Transfer error = %v, want a saved %d result", err, tc.wantStatus)
 			}
-			var body ErrorResponse
+			var body httpapi.ErrorResponse
 			if err := json.Unmarshal(result.Body, &body); err != nil {
 				t.Fatalf("decode body %s: %v", result.Body, err)
 			}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jacobhtkh/go-fintech-demo/internal/httpapi"
 	"github.com/jacobhtkh/go-fintech-demo/internal/testdb"
 )
 
@@ -100,12 +101,12 @@ func TestRequireAPIKey(t *testing.T) {
 			if got := recorder.Header().Get("WWW-Authenticate"); got != "Bearer" {
 				t.Errorf("WWW-Authenticate = %q, want %q", got, "Bearer")
 			}
-			var body ErrorResponse
+			var body httpapi.ErrorResponse
 			if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
 				t.Fatalf("decode body: %v", err)
 			}
-			if body.Code != ErrCodeUnauthorized {
-				t.Errorf("code = %q, want %q", body.Code, ErrCodeUnauthorized)
+			if body.Code != httpapi.ErrCodeUnauthorized {
+				t.Errorf("code = %q, want %q", body.Code, httpapi.ErrCodeUnauthorized)
 			}
 		})
 	}
@@ -157,18 +158,18 @@ func TestAccountRoutesRejected(t *testing.T) {
 	tests := []struct {
 		name, method, path, body string
 		wantStatus               int
-		wantCode                 ErrorCode // "" when the mux itself replies (plain text, not our JSON)
-		wantAllow                string    // Allow header, sent only with 405
+		wantCode                 httpapi.ErrorCode // "" when the mux itself replies (plain text, not our JSON)
+		wantAllow                string            // Allow header, sent only with 405
 	}{
-		{"account id not a UUID", http.MethodGet, "/accounts/not-a-uuid", "", http.StatusBadRequest, ErrCodeInvalidRequest, ""},
-		{"unknown account", http.MethodGet, "/accounts/" + uuid.NewString(), "", http.StatusNotFound, ErrCodeAccountNotFound, ""},
-		{"unknown field", http.MethodPost, "/accounts", `{"owner_name": "Alice", "currency": "GBP", "ammount": 5}`, http.StatusBadRequest, ErrCodeInvalidRequest, ""},
-		{"trailing data", http.MethodPost, "/accounts", `{"owner_name": "Alice", "currency": "GBP"} {}`, http.StatusBadRequest, ErrCodeInvalidRequest, ""},
-		{"malformed JSON", http.MethodPost, "/accounts", `{"owner_name":`, http.StatusBadRequest, ErrCodeInvalidRequest, ""},
-		{"empty body", http.MethodPost, "/accounts", "", http.StatusBadRequest, ErrCodeInvalidRequest, ""},
-		{"blank owner", http.MethodPost, "/accounts", `{"owner_name": "   ", "currency": "GBP"}`, http.StatusBadRequest, ErrCodeInvalidRequest, ""},
-		{"unknown currency", http.MethodPost, "/accounts", `{"owner_name": "Alice", "currency": "XYZ"}`, http.StatusBadRequest, ErrCodeInvalidRequest, ""},
-		{"negative initial balance", http.MethodPost, "/accounts", `{"owner_name": "Alice", "currency": "GBP", "initial_balance": -1}`, http.StatusBadRequest, ErrCodeInvalidRequest, ""},
+		{"account id not a UUID", http.MethodGet, "/accounts/not-a-uuid", "", http.StatusBadRequest, httpapi.ErrCodeInvalidRequest, ""},
+		{"unknown account", http.MethodGet, "/accounts/" + uuid.NewString(), "", http.StatusNotFound, httpapi.ErrCodeAccountNotFound, ""},
+		{"unknown field", http.MethodPost, "/accounts", `{"owner_name": "Alice", "currency": "GBP", "ammount": 5}`, http.StatusBadRequest, httpapi.ErrCodeInvalidRequest, ""},
+		{"trailing data", http.MethodPost, "/accounts", `{"owner_name": "Alice", "currency": "GBP"} {}`, http.StatusBadRequest, httpapi.ErrCodeInvalidRequest, ""},
+		{"malformed JSON", http.MethodPost, "/accounts", `{"owner_name":`, http.StatusBadRequest, httpapi.ErrCodeInvalidRequest, ""},
+		{"empty body", http.MethodPost, "/accounts", "", http.StatusBadRequest, httpapi.ErrCodeInvalidRequest, ""},
+		{"blank owner", http.MethodPost, "/accounts", `{"owner_name": "   ", "currency": "GBP"}`, http.StatusBadRequest, httpapi.ErrCodeInvalidRequest, ""},
+		{"unknown currency", http.MethodPost, "/accounts", `{"owner_name": "Alice", "currency": "XYZ"}`, http.StatusBadRequest, httpapi.ErrCodeInvalidRequest, ""},
+		{"negative initial balance", http.MethodPost, "/accounts", `{"owner_name": "Alice", "currency": "GBP", "initial_balance": -1}`, http.StatusBadRequest, httpapi.ErrCodeInvalidRequest, ""},
 		{"wrong method", http.MethodGet, "/transfers", "", http.StatusMethodNotAllowed, "", http.MethodPost},
 		{"unknown route", http.MethodGet, "/nope", "", http.StatusNotFound, "", ""},
 	}
@@ -184,7 +185,7 @@ func TestAccountRoutesRejected(t *testing.T) {
 			if tc.wantCode == "" {
 				return
 			}
-			var errorBody ErrorResponse
+			var errorBody httpapi.ErrorResponse
 			if err := json.Unmarshal(body, &errorBody); err != nil {
 				t.Fatalf("decode error body %s: %v", body, err)
 			}
@@ -264,7 +265,7 @@ func TestTransferRouteRejected(t *testing.T) {
 
 	// 1. No Idempotency-Key header: 400, and nothing is claimed.
 	resp, body := doRequest(t, server, http.MethodPost, "/transfers", transferBody(100), nil)
-	assertErrorResponse(t, resp, body, http.StatusBadRequest, ErrCodeInvalidRequest)
+	assertErrorResponse(t, resp, body, http.StatusBadRequest, httpapi.ErrCodeInvalidRequest)
 
 	// 2. A key already used for a different request: 422.
 	resp, body = doRequest(t, server, http.MethodPost, "/transfers", transferBody(100), withKey("route-k1"))
@@ -272,16 +273,16 @@ func TestTransferRouteRejected(t *testing.T) {
 		t.Fatalf("setup transfer status = %d, want %d; body: %s", resp.StatusCode, http.StatusCreated, body)
 	}
 	resp, body = doRequest(t, server, http.MethodPost, "/transfers", transferBody(999), withKey("route-k1"))
-	assertErrorResponse(t, resp, body, http.StatusUnprocessableEntity, ErrCodeIdempotencyKeyReused)
+	assertErrorResponse(t, resp, body, http.StatusUnprocessableEntity, httpapi.ErrCodeIdempotencyKeyReused)
 
 	// 3. Insufficient funds: a saved 422, replayed byte-for-byte on retry.
 	first, firstBody := doRequest(t, server, http.MethodPost, "/transfers", transferBody(5000), withKey("route-k2"))
-	assertErrorResponse(t, first, firstBody, http.StatusUnprocessableEntity, ErrCodeInsufficientFunds)
+	assertErrorResponse(t, first, firstBody, http.StatusUnprocessableEntity, httpapi.ErrCodeInsufficientFunds)
 	if got := first.Header.Get("Idempotent-Replayed"); got != "" {
 		t.Errorf("first rejection Idempotent-Replayed = %q, want no header", got)
 	}
 	retry, retryBody := doRequest(t, server, http.MethodPost, "/transfers", transferBody(5000), withKey("route-k2"))
-	assertErrorResponse(t, retry, retryBody, http.StatusUnprocessableEntity, ErrCodeInsufficientFunds)
+	assertErrorResponse(t, retry, retryBody, http.StatusUnprocessableEntity, httpapi.ErrCodeInsufficientFunds)
 	if got := retry.Header.Get("Idempotent-Replayed"); got != "true" {
 		t.Errorf("replayed rejection Idempotent-Replayed = %q, want \"true\"", got)
 	}
@@ -299,9 +300,9 @@ func TestTransferRouteRejected(t *testing.T) {
 		t.Fatalf("hold key: %v", err)
 	}
 	resp, body = doRequest(t, server, http.MethodPost, "/transfers", transferBody(100), withKey("route-k3"))
-	assertErrorResponse(t, resp, body, http.StatusConflict, ErrCodeIdempotencyConflict)
-	if got := resp.Header.Get("Retry-After"); got != retryAfterSeconds {
-		t.Errorf("Retry-After = %q, want %q", got, retryAfterSeconds)
+	assertErrorResponse(t, resp, body, http.StatusConflict, httpapi.ErrCodeIdempotencyConflict)
+	if got := resp.Header.Get("Retry-After"); got != httpapi.RetryAfterSeconds {
+		t.Errorf("Retry-After = %q, want %q", got, httpapi.RetryAfterSeconds)
 	}
 
 	assertBalance(t, svc, alice, 900) // only the setup transfer moved money
@@ -310,13 +311,13 @@ func TestTransferRouteRejected(t *testing.T) {
 }
 
 // assertErrorResponse fails the test unless resp has wantStatus and an
-// ErrorResponse body carrying wantCode.
-func assertErrorResponse(t *testing.T, resp *http.Response, body []byte, wantStatus int, wantCode ErrorCode) {
+// httpapi.ErrorResponse body carrying wantCode.
+func assertErrorResponse(t *testing.T, resp *http.Response, body []byte, wantStatus int, wantCode httpapi.ErrorCode) {
 	t.Helper()
 	if resp.StatusCode != wantStatus {
 		t.Fatalf("status = %d, want %d; body: %s", resp.StatusCode, wantStatus, body)
 	}
-	var errorBody ErrorResponse
+	var errorBody httpapi.ErrorResponse
 	if err := json.Unmarshal(body, &errorBody); err != nil {
 		t.Fatalf("decode error body %s: %v", body, err)
 	}
@@ -333,13 +334,13 @@ func TestWriteErrorLockTimeout(t *testing.T) {
 		name           string
 		err            error
 		wantStatus     int
-		wantCode       ErrorCode
+		wantCode       httpapi.ErrorCode
 		wantRetryAfter string
 	}{
 		{"lock timeout is 503", fmt.Errorf("lock account: %w", &pgconn.PgError{Code: lockNotAvailable}),
-			http.StatusServiceUnavailable, ErrCodeUnavailable, retryAfterSeconds},
+			http.StatusServiceUnavailable, httpapi.ErrCodeUnavailable, httpapi.RetryAfterSeconds},
 		{"other database error is 500", fmt.Errorf("insert: %w", &pgconn.PgError{Code: "23505"}),
-			http.StatusInternalServerError, ErrCodeInternal, ""},
+			http.StatusInternalServerError, httpapi.ErrCodeInternal, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
