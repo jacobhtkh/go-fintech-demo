@@ -1,4 +1,5 @@
-// Command api runs the ledger HTTP API on 127.0.0.1:8088.
+// Command api runs the ledger HTTP API on 127.0.0.1:8088 and the webhook
+// delivery engine alongside it.
 //
 //	cp .env.example .env   # then set LEDGER_API_KEY in .env
 //	go run ./cmd/api
@@ -22,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jacobhtkh/go-fintech-demo/internal/ledger"
+	"github.com/jacobhtkh/go-fintech-demo/internal/webhook"
 	"github.com/joho/godotenv"
 	"golang.org/x/sync/errgroup"
 )
@@ -170,11 +172,13 @@ func (h requestIDHandler) WithGroup(name string) slog.Handler {
 
 // newServer builds the HTTP server. Each request is tagged with an ID first
 // (so even a 401 has one), then the API key is checked, then the request
-// timeout applies, then the mux picks the route. The server timeouts stop
-// slow or stalled clients from holding connections open.
+// timeout applies, then the mux picks the route. Ledger and webhook routes
+// share the one mux, so RequireAPIKey protects them all. The server timeouts
+// stop slow or stalled clients from holding connections open.
 func newServer(pool *pgxpool.Pool, apiKey string) *http.Server {
 	mux := http.NewServeMux()
 	ledger.NewHandler(ledger.NewService(pool)).RegisterRoutes(mux)
+	webhook.NewHandler(pool, []string{ledger.EventTransferSettled}).RegisterRoutes(mux)
 	return &http.Server{
 		Addr:              listenAddress,
 		Handler:           withRequestID(ledger.RequireAPIKey(apiKey, withRequestTimeout(mux))),
@@ -226,10 +230,12 @@ func serve(ctx context.Context, server *http.Server) error {
 	return g.Wait()
 }
 
-// run wires the API together and blocks until it shuts down. Ctrl+C (SIGINT)
-// or SIGTERM (docker stop, Kubernetes) cancels ctx, which starts the graceful
-// shutdown. Deferred calls run in reverse order, so the pool closes only after
-// serve has returned and no request can still be using it.
+// run wires the API together and blocks until it shuts down. The HTTP server
+// and the webhook engine run side by side in one errgroup. Ctrl+C (SIGINT) or
+// SIGTERM (docker stop, Kubernetes) cancels ctx, and so does either component
+// failing (e.g. the port is in use): both then shut down gracefully. Deferred
+// calls run in reverse order, so the pool closes only after both have
+// returned and no request or delivery can still be using it.
 func run(ctx context.Context) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -245,7 +251,10 @@ func run(ctx context.Context) error {
 	defer pool.Close()
 	slog.Info("connected to database")
 
-	if err := serve(ctx, newServer(pool, cfg.apiKey)); err != nil {
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return serve(ctx, newServer(pool, cfg.apiKey)) })
+	g.Go(func() error { return webhook.NewEngine(pool, webhook.Config{}).Run(ctx) })
+	if err := g.Wait(); err != nil {
 		return err
 	}
 	slog.Info("shutdown complete")

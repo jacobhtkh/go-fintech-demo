@@ -83,7 +83,9 @@ Heavier tools (e.g. `tygo`) resolve full type information via `golang.org/x/tool
 
 - **Atomic Event Publishing:** `transfer.settled` events are inserted into `webhook_events` inside the **exact same `pgx.Tx`** as the ledger entries—guaranteeing settled transfers never lose their downstream notification.
 - **Concurrent Worker Pool:** Uses `SELECT ... FOR UPDATE SKIP LOCKED` to claim due events safely across a bounded Go worker pool over channels.
-- **Cryptographic Signing, Backoff & DLQ:** Signs payloads with `HMAC-SHA256` (`X-Webhook-Signature`), retries `5xx`/timeout failures using exponential backoff + random jitter, moves exhausted events to a **Dead-Letter Queue (`DEAD_LETTERED`)**, and exposes `POST /webhook-events/{id}/replay` for manual recovery.
+- **Cryptographic Signing, Backoff & DLQ:** Signs payloads with `HMAC-SHA256` (`X-Webhook-Signature`), retries any non-`2xx` reply, timeout, or connection error using exponential backoff + random jitter, moves exhausted events to a **Dead-Letter Queue (`DEAD_LETTERED`)**, and exposes `POST /webhook-events/{id}/replay` for manual recovery.
+- **No Transaction Held During HTTP:** One statement claims a batch (`attempts + 1`, `next_attempt_at` pushed forward as a visibility timeout) and commits; workers then deliver with no locks held. `attempts` doubles as a fencing token, so a worker whose claim expired can never overwrite a newer result.
+- **Graceful Shutdown:** The engine joins the HTTP server in `main.go`'s `errgroup`. On `SIGINT`/`SIGTERM` it stops claiming, lets each worker finish its current delivery, and only then is the connection pool closed.
 
 ---
 
@@ -265,6 +267,64 @@ On `SIGINT`/`SIGTERM` the server stops accepting connections and waits for in-fl
 
 ---
 
+## Receiving Webhooks: Merchant Guide
+
+### 1. Register an Endpoint
+
+```bash
+curl -s -H "Authorization: Bearer $YOUR_KEY" \
+     -d '{"url":"https://shop.example/hooks","event_types":["transfer.settled"]}' \
+     http://127.0.0.1:8088/webhooks
+```
+
+The `201` response contains a 64-character hex `secret`. **It is shown only once**: store it now. The server generates it with `crypto/rand`; clients cannot choose their own. Plain `http://` URLs are accepted so the local demo can use a receiver on `localhost`; a production deployment would require `https://`.
+
+### 2. What Each Delivery Looks Like
+
+```http
+POST /hooks HTTP/1.1
+Content-Type: application/json
+X-Webhook-Timestamp: 1766800000
+X-Webhook-Signature: sha256=5f1c…
+X-Webhook-Delivery-ID: a245bfa5-a8ec-42fd-a383-90ab645f8e42
+
+{"id":"0b6e…","type":"transfer.settled","created_at":"…","data":{"transfer_id":"…","from_account_id":"…","to_account_id":"…","amount":250,"currency":"GBP","reference":null,"created_at":"…"}}
+```
+
+| Header                  | Meaning                                                                                 |
+| :---------------------- | :-------------------------------------------------------------------------------------- |
+| `X-Webhook-Timestamp`   | Unix seconds when this attempt was signed (every retry is signed afresh).                |
+| `X-Webhook-Signature`   | `sha256=` + hex `HMAC-SHA256(secret, timestamp + "." + raw body)`.                       |
+| `X-Webhook-Delivery-ID` | This delivery's ID (one per event per endpoint). Quote it to request a replay.           |
+
+### 3. Verify Before Trusting
+
+1. Reject the request if the timestamp is more than **5 minutes** from your clock, in either direction (stops replays of captured requests).
+2. Recompute the HMAC over the **raw body bytes** (before any JSON parsing) and compare in **constant time**.
+3. Reply `2xx` only after you have stored the event. Reply `4xx` to a bad signature.
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+function verify(secret: string, timestamp: string, signature: string, rawBody: string): boolean {
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
+  const expected = "sha256=" + createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex");
+  return expected.length === signature.length && timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+}
+```
+
+Go receivers can call `webhook.Verify(secret, timestampHeader, signatureHeader, body, time.Now())` directly.
+
+### 4. Delivery Guarantees
+
+- **At-least-once.** A delivery can arrive more than once (e.g. your `200` was lost in transit, or an operator replayed it). De-duplicate on the payload's `id`.
+- **Retries.** Any non-`2xx` reply, timeout (10 s), or connection error is retried with exponential backoff and jitter (roughly 1 s, 2 s, 4 s …, capped at 10 min). Redirects are not followed.
+- **Dead-letter queue.** After 8 failed attempts the event becomes `DEAD_LETTERED`, with the last failure saved in `last_error`.
+- **Replay.** `POST /webhook-events/{delivery_id}/replay` puts a dead-lettered or delivered event back in the queue, due now, with a fresh retry budget. Replaying an event that is already pending changes nothing and returns its current schedule. An unknown ID gets `404 webhook_event_not_found`.
+- **Ordering is not guaranteed.** Use `data.created_at` if order matters to you.
+
+---
+
 ## Future Work: Cross-Currency (FX) Transfers
 
 Transfers currently require both accounts to share a currency; mismatches are rejected with `422 currency_mismatch`. This is a deliberate scope decision—the core focuses on getting single-currency locking, idempotency, outbox delivery, and reconciliation fully correct first. Supporting FX would require:
@@ -313,6 +373,8 @@ WHERE merchant_id = $1 AND active AND 'transfer.settled' = ANY (event_types);
 **3. Authentication and per-merchant idempotency.** Each merchant authenticates with its own API keys, and every query is filtered by the caller's `merchant_id`. Idempotency keys become unique per merchant—`PRIMARY KEY (merchant_id, key)`—so two merchants using the same key (e.g. `order-123`) never collide.
 
 **4. Indexes driven by the new queries.** With thousands of tenants, lookups such as active endpoints per merchant need supporting indexes (e.g. `CREATE INDEX ON webhook_endpoints (merchant_id) WHERE active`), added alongside the queries that need them.
+
+**5. Fair delivery across merchants.** All tenants share one webhook worker pool, so one merchant whose endpoint is slow or down could tie up every worker (a noisy neighbour). Fixes include a per-endpoint concurrency limit, claiming due events round-robin by endpoint, and a circuit breaker that pauses an endpoint after repeated failures.
 
 ---
 

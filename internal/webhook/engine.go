@@ -143,7 +143,10 @@ func (e *Engine) deliver(ctx context.Context, claimed delivery) error {
 	if response.StatusCode >= 200 && response.StatusCode < 300 {
 		return nil
 	}
-	return fmt.Errorf("merchant replied %s: %s", response.Status, strings.TrimSpace(string(body)))
+	if reason := strings.TrimSpace(string(body)); reason != "" {
+		return fmt.Errorf("merchant replied %s: %s", response.Status, reason)
+	}
+	return fmt.Errorf("merchant replied %s", response.Status)
 }
 
 // backoff returns how long to wait after a failed attempt: BaseBackoff
