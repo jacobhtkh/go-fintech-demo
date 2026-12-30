@@ -27,7 +27,7 @@ A production-grade portfolio monorepo demonstrating backend engineering in Go an
   - All 6 tables (`accounts`, `transfers`, `ledger_entries`, `idempotency_keys`, `webhook_endpoints`, `webhook_events`) live inside schema **`ledger_demo`** (`SET search_path TO ledger_demo`).
   - HTTP API runs on port **`8088`**.
   - Integration tests use `github.com/testcontainers/testcontainers-go/modules/postgres` and `net/http/httptest` so `make test` needs zero manual setup.
-- **Monorepo Layout:** Keep `/client-demo` minimal (`api.generated.ts`, `demo.ts`, `package.json` with `tsx` + `typescript`)—no React or Turborepo overhead.
+- **Monorepo Layout:** Keep `/client-demo` minimal (`api.generated.ts`, `demo.ts`, `package.json` with `tsx` + `typescript` + `@types/node`, `tsconfig.json`)—no React or Turborepo overhead.
 
 ## Build Sequence
 
