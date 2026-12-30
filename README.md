@@ -63,12 +63,12 @@ sequenceDiagram
 
 `go2ts` reads DTO files as **source text** via `go/parser` (building an AST) rather than importing the packages and inspecting compiled types with `reflect`. To the parser, `ID uuid.UUID` is just a `SelectorExpr` (`uuid` + `.` + `UUID`)—it never loads the `uuid` module.
 
-| ✅ Benefits                                                                                               | ⚠️ Limitations                                                                                                         |
-| :------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
-| Pure stdlib—zero dependency on `internal/ledger`, `uuid`, or any other package being generated           | No real type information: `uuid.UUID` / `time.Time` → `string` are explicit **name-matching rules**, not type resolution |
-| Works on any syntactically valid Go file without compiling it (or its dependencies)                      | Type aliases (`type ID = uuid.UUID`) and named types need their own rules                                            |
-| Installable via `go install` and reusable across any project, not just this repo                        | Types declared in files that aren't passed via `-in` are not followed                                                 |
-| Fast and deterministic: no build step, no network, alphabetical output yields stable diffs              | `int64` → `number` is exact only up to 2⁵³ (≈ £90 trillion in pence)—ample for balances, but a known boundary         |
+| ✅ Benefits                                                                                    | ⚠️ Limitations                                                                                                           |
+| :--------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- |
+| Pure stdlib—zero dependency on `internal/ledger`, `uuid`, or any other package being generated | No real type information: `uuid.UUID` / `time.Time` → `string` are explicit **name-matching rules**, not type resolution |
+| Works on any syntactically valid Go file without compiling it (or its dependencies)            | Type aliases (`type ID = uuid.UUID`) and named types need their own rules                                                |
+| Installable via `go install` and reusable across any project, not just this repo               | Types declared in files that aren't passed via `-in` are not followed                                                    |
+| Fast and deterministic: no build step, no network, alphabetical output yields stable diffs     | `int64` → `number` is exact only up to 2⁵³ (≈ £90 trillion in pence)—ample for balances, but a known boundary            |
 
 Heavier tools (e.g. `tygo`) resolve full type information via `golang.org/x/tools/go/packages`; for a fixed set of DTO files, the stdlib-only approach keeps the generator dependency-free and trivially extractable.
 
@@ -93,12 +93,12 @@ Heavier tools (e.g. `tygo`) resolve full type information via `golang.org/x/tool
 
 ### Prerequisites
 
-| Tool                | Version                         | Check                    |
-| :------------------ | :------------------------------ | :----------------------- |
-| Go                  | 1.22+ (tested on 1.27)          | `go version`             |
-| Node.js             | 20+ (tested on 24)              | `node --version`         |
-| Docker + Compose v2+ | Docker Desktop **running**      | `docker compose version` |
-| make                | any (macOS: `xcode-select --install`) | `make --version`   |
+| Tool                 | Version                                               | Check                    |
+| :------------------- | :---------------------------------------------------- | :----------------------- |
+| Go                   | 1.22+ (tested on 1.27)                                | `go version`             |
+| Node.js              | 24+ (tested on 24.5)                                  | `node --version`         |
+| Docker + Compose v2+ | Docker Desktop **running**                            | `docker compose version` |
+| make + bash          | any make (macOS ships 3.81: `xcode-select --install`) | `make --version`         |
 
 Ports **`5439`** (PostgreSQL) and **`8088`** (API) must be free.
 
@@ -106,11 +106,11 @@ Ports **`5439`** (PostgreSQL) and **`8088`** (API) must be free.
 
 `make demo` (via `docker compose`) and `make test` (via testcontainers) both need a running Docker engine. Docker Desktop bundles the engine and the `docker compose` plugin (v2+; the legacy standalone `docker-compose` v1 is not supported).
 
-| Platform | Install                                                                                                                                       | Then                                                                                                                          |
-| :------- | :-------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------- |
-| macOS    | `brew install --cask docker` or download [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/) (pick Apple Silicon or Intel) | Open **Docker.app** once to finish setup; wait for the whale icon in the menu bar to show "running".                          |
-| Windows  | `winget install Docker.DockerDesktop` or download [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/)  | Choose the **WSL2 backend** during setup, then in **Settings → Resources → WSL integration** enable your Ubuntu distro.         |
-| Linux    | Install [Docker Engine](https://docs.docker.com/engine/install/) + the `docker-compose-plugin` package (Docker Desktop is optional)             | Add yourself to the `docker` group (`sudo usermod -aG docker $USER`) and log out/in so Docker runs without `sudo`.            |
+| Platform | Install                                                                                                                                                     | Then                                                                                                                    |
+| :------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| macOS    | `brew install --cask docker` or download [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/) (pick Apple Silicon or Intel) | Open **Docker.app** once to finish setup; wait for the whale icon in the menu bar to show "running".                    |
+| Windows  | `winget install Docker.DockerDesktop` or download [Docker Desktop for Windows](https://docs.docker.com/desktop/setup/install/windows-install/)              | Choose the **WSL2 backend** during setup, then in **Settings → Resources → WSL integration** enable your Ubuntu distro. |
+| Linux    | Install [Docker Engine](https://docs.docker.com/engine/install/) + the `docker-compose-plugin` package (Docker Desktop is optional)                         | Add yourself to the `docker` group (`sudo usermod -aG docker $USER`) and log out/in so Docker runs without `sudo`.      |
 
 Verify with:
 
@@ -131,14 +131,14 @@ asdf install
 
 ### Windows Users
 
-The `Makefile` targets POSIX shells (macOS/Linux). Windows doesn't include `make`, and even with `make` installed, the recipes use shell features (`trap`, background `&` jobs, `rm -rf`) that `cmd.exe` and PowerShell don't support.
+The `Makefile` targets POSIX shells (macOS/Linux). Windows doesn't include `make`, and even with `make` installed, the recipes use bash features (`trap`, background `&` jobs, `/dev/tcp` port checks) that `cmd.exe` and PowerShell don't support.
 
-| Option                                                                 | Status     | Why                                                                                                                                                                                                                                       |
-| :--------------------------------------------------------------------- | :--------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **[WSL2](https://learn.microsoft.com/windows/wsl/install)** (Ubuntu)   | ✅ Recommended | A real Linux environment, so every command in this README works unchanged. Enable Docker Desktop's **WSL integration** and Docker, `docker compose`, and testcontainers all work inside WSL. Matches the Linux environment Go backends run in production. |
-| Git Bash + `make` (`choco install make` / `scoop install make`)        | ⚠️ Partial | Git Bash provides a POSIX shell, so simple targets (`make generate`, `make test`) work. Process cleanup in `make demo` (`trap`, background jobs) can be unreliable on Windows.                                                              |
-| Native PowerShell / `cmd.exe` + `make`                                 | ❌ Unsupported | The recipes would need Windows-specific branches.                                                                                                                                                                                 |
-| Run the underlying commands manually                                   | ✅ Works   | Go, Docker, and Node all run natively on Windows. You lose the `make` shortcuts but can run e.g. `go run ./cmd/go2ts ...` and `go test ./...` directly (see `Makefile` for each target's commands).                                       |
+| Option                                                               | Status         | Why                                                                                                                                                                                                                                                       |
+| :------------------------------------------------------------------- | :------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **[WSL2](https://learn.microsoft.com/windows/wsl/install)** (Ubuntu) | ✅ Recommended | A real Linux environment, so every command in this README works unchanged. Enable Docker Desktop's **WSL integration** and Docker, `docker compose`, and testcontainers all work inside WSL. Matches the Linux environment Go backends run in production. |
+| Git Bash + `make` (`choco install make` / `scoop install make`)      | ⚠️ Partial     | Git Bash provides a POSIX shell, so simple targets (`make generate`, `make test`) work. Process cleanup in `make demo` (`trap`, background jobs) can be unreliable on Windows.                                                                            |
+| Native PowerShell / `cmd.exe` + `make`                               | ❌ Unsupported | The recipes would need Windows-specific branches.                                                                                                                                                                                                         |
+| Run the underlying commands manually                                 | ✅ Works       | Go, Docker, and Node all run natively on Windows. You lose the `make` shortcuts but can run e.g. `go run ./cmd/go2ts ...` and `go test ./...` directly (see `Makefile` for each target's commands).                                                       |
 
 > **Why WSL2 matters for `make test`:** Go's race detector (`go test -race`) requires **cgo**, which needs a C compiler. On Linux/WSL2 that's a single `sudo apt install build-essential`; on native Windows it requires installing and configuring MinGW-w64 and setting `CGO_ENABLED=1`. Without it, `-race` fails to build—one more reason to use WSL2.
 
@@ -151,27 +151,53 @@ cd go-fintech-demo
 
 ### Run the Full End-to-End Live Demo (`make demo`)
 
-Runs `go2ts` code generation, spins up an isolated PostgreSQL 16 container on port **`5439`** inside a dedicated **`ledger_demo`** schema (safe alongside any existing local Postgres instance), starts the Go API on port **`8088`**, executes the TypeScript client demo, and tears everything down cleanly on exit:
-
 ```bash
 make demo
 ```
+
+One command, in order:
+
+1. Regenerates `client-demo/api.generated.ts` with `go2ts`.
+2. Recreates the compose PostgreSQL 16 container on port **`5439`** (data lives in RAM, so every run starts empty and re-runs the migration into the **`ledger_demo`** schema). `docker compose down` only touches this project's containers.
+3. Installs the client with `npm ci`, builds the API, and starts it on **`127.0.0.1:8088`** with a **random API key generated for this run** (never written to disk). Logs go to `bin/demo-api.log`.
+4. Runs `client-demo/demo.ts`, which exits non-zero on the first unexpected response.
+5. Checks in SQL that every account balance equals `SUM(ledger_entries)`.
+6. Always stops the API gracefully and tears down the container, even if a step fails or you press Ctrl+C.
+
+It refuses to start if port 8088 is already in use (for example, your own `go run ./cmd/api`).
 
 **Sample Output:**
 
 ```text
 $ make demo
 go run ./cmd/go2ts -in ./internal/httpapi/models.go,./internal/ledger/models.go,./internal/webhook/models.go -out ./client-demo/api.generated.ts
-docker compose up -d --wait
-Starting Go Ledger + Webhook Worker on :8088...
+INFO generated TypeScript out=./client-demo/api.generated.ts structs=12 types=3
+ ✔ Container go-fintech-demo-postgres-1 Healthy
+Starting Go Ledger + Webhook Worker on :8088 (logs: bin/demo-api.log)...
 Running TypeScript Client Demo...
+Auth Check: request without API key -> 401 unauthorized
 Seeded Alice (£100.00 GBP) & Bob (£0.00 GBP)
-Idempotency Test: Fired 5 duplicate requests with key=8f9b... -> 1 executed, 4 safely deduplicated (409/200)
-Concurrency Stress Test: Fired 20 parallel £10.00 transfers -> 10 settled, 10 rejected (422 insufficient_funds)
+Webhook Registered: http://127.0.0.1:62366/webhooks (signing secret received once)
+Idempotency Test: Fired 5 duplicate requests with key=d9625d6a... -> 1 executed, 4 replayed (same transfer_id)
+Key Reuse Check: same key, different amount -> 422 idempotency_key_reused
+Concurrency Stress Test: Fired 20 parallel £10.00 transfers -> 7 settled, 13 rejected (422 insufficient_funds)
+Balance Check: Alice £5.00 + Bob £95.00 = £100.00, same as the starting £100.00
 Webhook Delivery: Attempt 1 (503) -> Attempt 2 (503) -> Attempt 3 (200 OK, HMAC verified)
-Reconciliation Check: Alice (£0.00) + Bob (£100.00) == SUM(ledger_entries) [PASS]
-Tearing down demo container and schema...
+Webhook Summary: 8/8 transfer.settled events delivered, every attempt HMAC verified
+Reconciliation Check: every balance == SUM(ledger_entries) [PASS]
+Tearing down demo container...
 ```
+
+What each line proves:
+
+| Line                       | Proves                                                                                                                                                                                      |
+| :------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Auth Check                 | Every route requires the API key.                                                                                                                                                           |
+| Idempotency Test           | Five simultaneous requests with one `Idempotency-Key` move money once; the duplicates get the original response back (`Idempotent-Replayed: true`) after waiting out `409` + `Retry-After`. |
+| Key Reuse Check            | A key can't be reused for a different request.                                                                                                                                              |
+| Concurrency Stress Test    | Row locks serialise competing payments: £75 left buys exactly seven £10 payments, never an overdraft.                                                                                       |
+| Balance / Reconciliation   | Money is only moved, never created or lost, checked through the API and directly in SQL.                                                                                                    |
+| Webhook Delivery / Summary | Each committed transfer produced exactly one outbox event, retried with backoff after `503s`, and every attempt carried a valid HMAC signature.                                             |
 
 ### Run Concurrent Race & Integration Tests (`make test`)
 
@@ -180,6 +206,14 @@ Uses `testcontainers-go` and `httptest.NewServer` to spin up ephemeral PostgreSQ
 ```bash
 make test
 ```
+
+The suite includes three 50-goroutine stress tests (`internal/ledger/stress_test.go`), each released at the same instant:
+
+| Scenario                                         | Must hold                                                                             |
+| :----------------------------------------------- | :------------------------------------------------------------------------------------ |
+| 50 × £10 transfers against a £100 balance        | Exactly 10 succeed, 40 get `insufficient_funds`; the balance ends at £0, never below. |
+| 25 transfers A→B and 25 B→A at once              | All 50 succeed: sorted-UUID lock order means no deadlock (`40P01`).                   |
+| 50 identical requests with one `Idempotency-Key` | Exactly one transfer row; every other attempt is a byte-identical replay or a `409`.  |
 
 ### Regenerate TypeScript Types (`make generate`)
 
@@ -208,25 +242,34 @@ curl -i -H "Authorization: Bearer $YOUR_KEY" \
 
 Every response carries an `X-Request-ID` header (yours if you send a valid one, otherwise a generated UUID), and every log line for that request includes it as `request_id`.
 
+To run the TypeScript demo against this API (it uses the same key from your `.env`):
+
+```bash
+cd client-demo && npm ci && npx tsx --env-file=../.env demo.ts
+```
+
 ### Troubleshooting
 
-| Symptom                                       | Fix                                                                 |
-| :-------------------------------------------- | :------------------------------------------------------------------ |
-| `Cannot connect to the Docker daemon`         | Start Docker Desktop (`make test` and `make demo` both need it).    |
-| `port is already allocated` (`5439`/`8088`)   | Find the process with `lsof -i :5439` (or `:8088`) and stop it.     |
-| `go: go.mod requires go >= 1.22`              | Upgrade Go (`brew upgrade go`, or `asdf install` if using asdf).    |
-| `docker-compose: command not found` / `--wait` unknown | Use the `docker compose` plugin (v2+, bundled with Docker Desktop). |
+| Symptom                                                | Fix                                                                        |
+| :----------------------------------------------------- | :------------------------------------------------------------------------- |
+| `Cannot connect to the Docker daemon`                  | Start Docker Desktop (`make test` and `make demo` both need it).           |
+| `Port 8088 is in use (is your own API running?)`       | `make demo` found something on 8088: stop your own API (Ctrl+C) and retry. |
+| `API failed to start:` during `make demo`              | The API's log is printed below the message (also in `bin/demo-api.log`).   |
+| `fetch failed … ECONNREFUSED 127.0.0.1:8088`           | Running `demo.ts` by hand: start the API first (`go run ./cmd/api`).       |
+| `port is already allocated` (`5439`/`8088`)            | Find the process with `lsof -i :5439` (or `:8088`) and stop it.            |
+| `go: go.mod requires go >= 1.22`                       | Upgrade Go (`brew upgrade go`, or `asdf install` if using asdf).           |
+| `docker-compose: command not found` / `--wait` unknown | Use the `docker compose` plugin (v2+, bundled with Docker Desktop).        |
 
 ---
 
 ## Key Architectural Trade-Offs
 
-| Decision                    | Choice Made                                             | Why                                                                                                                                                                                   |
-| :-------------------------- | :------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Locking Strategy**        | Pessimistic (`SELECT ... FOR UPDATE`) with sorted UUIDs | High-contention wallet rows suffer heavy retry storms under optimistic locking (`version` retries). Deterministic row locking queues competing transfers cleanly with zero deadlocks. |
-| **Database Access**         | `pgx/v5` with explicit SQL (no ORM)                     | ORMs obscure lock acquisition order and transaction boundaries. Explicit SQL makes `FOR UPDATE`, `SKIP LOCKED`, and `ON CONFLICT` transparent and auditable.                          |
-| **Webhook Publishing**      | PostgreSQL Transactional Outbox (`SKIP LOCKED`)         | Avoids dual-write inconsistencies between PostgreSQL and an external message broker while keeping external HTTP latency completely outside database transactions.                     |
-| **Schema & Port Isolation** | Host port `5439` + `ledger_demo` schema                 | Ensures `make demo` runs safely out-of-the-box without colliding with existing local PostgreSQL services on `5432` or `public` tables.                                                |
+| Decision                    | Choice Made                                             | Why                                                                                                                                                                                                                                                                                                                                                                            |
+| :-------------------------- | :------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Locking Strategy**        | Pessimistic (`SELECT ... FOR UPDATE`) with sorted UUIDs | High-contention wallet rows suffer heavy retry storms under optimistic locking (`version` retries). Deterministic row locking queues competing transfers cleanly with zero deadlocks.                                                                                                                                                                                          |
+| **Database Access**         | `pgx/v5` with explicit SQL (no ORM)                     | ORMs obscure lock acquisition order and transaction boundaries. Explicit SQL makes `FOR UPDATE`, `SKIP LOCKED`, and `ON CONFLICT` transparent and auditable.                                                                                                                                                                                                                   |
+| **Webhook Publishing**      | PostgreSQL Transactional Outbox (`SKIP LOCKED`)         | Avoids dual-write inconsistencies between PostgreSQL and an external message broker while keeping external HTTP latency completely outside database transactions.                                                                                                                                                                                                              |
+| **Schema & Port Isolation** | Host port `5439` + `ledger_demo` schema                 | Ensures `make demo` runs safely out-of-the-box without colliding with existing local PostgreSQL services on `5432` or `public` tables.                                                                                                                                                                                                                                         |
 | **Account Funding**         | One `FUNDING` system account per currency               | Initial balances are real transfers from a system account (allowed to go negative), so every balance equals `SUM(ledger_entries)` and each currency's balances sum to `0`. **Cost:** every funded account creation locks that one row, so funding is serialised per currency. Fine for a demo; at high volume, shard funding across several accounts per currency or batch it. |
 
 ---
@@ -235,16 +278,16 @@ Every response carries an `X-Request-ID` header (yours if you send a valid one, 
 
 Every `POST /transfers` requires an `Idempotency-Key`. What the client should do next depends on the response:
 
-| Response | Meaning | Client action |
-| :------- | :------ | :------------ |
-| `201 Created` | Settled. | Done. A retry with the same key returns the identical body plus `Idempotent-Replayed: true`. |
-| `404 account_not_found`, `422 insufficient_funds` / `currency_mismatch` | A definitive "no". Nothing moved, and the rejection is saved under the key. | Don't retry with this key: it replays the same rejection. Once the cause is fixed (e.g. the account is topped up), start a **new** payment with a new key. |
-| `400 invalid_request`, `422 idempotency_key_reused` | Rejected before running. Nothing moved, nothing saved. | Fix the request. `key_reused` means the key already belongs to a *different* request. |
-| `409 idempotency_conflict` | A request with this key is still running. | Wait `Retry-After` seconds, then retry with the **same** key. |
-| `503 service_unavailable` | An account row stayed locked longer than `lock_timeout` (5s). Rolled back, nothing moved. | Wait `Retry-After` seconds, then retry with the **same** key. |
-| Other `5xx`, timeout, or dropped connection | **Unknown outcome.** The transfer may or may not have committed. | Retry with the **same** key. If it committed, you get the original `201` replayed; if it didn't, it runs exactly once. |
+| Response                                                                | Meaning                                                                                   | Client action                                                                                                                                              |
+| :---------------------------------------------------------------------- | :---------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `201 Created`                                                           | Settled.                                                                                  | Done. A retry with the same key returns the identical body plus `Idempotent-Replayed: true`.                                                               |
+| `404 account_not_found`, `422 insufficient_funds` / `currency_mismatch` | A definitive "no". Nothing moved, and the rejection is saved under the key.               | Don't retry with this key: it replays the same rejection. Once the cause is fixed (e.g. the account is topped up), start a **new** payment with a new key. |
+| `400 invalid_request`, `422 idempotency_key_reused`                     | Rejected before running. Nothing moved, nothing saved.                                    | Fix the request. `key_reused` means the key already belongs to a _different_ request.                                                                      |
+| `409 idempotency_conflict`                                              | A request with this key is still running.                                                 | Wait `Retry-After` seconds, then retry with the **same** key.                                                                                              |
+| `503 service_unavailable`                                               | An account row stayed locked longer than `lock_timeout` (5s). Rolled back, nothing moved. | Wait `Retry-After` seconds, then retry with the **same** key.                                                                                              |
+| Other `5xx`, timeout, or dropped connection                             | **Unknown outcome.** The transfer may or may not have committed.                          | Retry with the **same** key. If it committed, you get the original `201` replayed; if it didn't, it runs exactly once.                                     |
 
-**Why "unknown" is possible.** The money movement and the saved `201` response commit in one transaction, but a failure can still happen *after* that commit: the request's 15s timeout firing as the response is written, the connection dropping, or the server being killed. The client then sees an error even though the money moved. Server-side, this is safe. Releasing the key only affects keys still `IN_PROGRESS`, so a committed key stays `COMPLETED`, and the same-key retry replays the `201`.
+**Why "unknown" is possible.** The money movement and the saved `201` response commit in one transaction, but a failure can still happen _after_ that commit: the request's 15s timeout firing as the response is written, the connection dropping, or the server being killed. The client then sees an error even though the money moved. Server-side, this is safe. Releasing the key only affects keys still `IN_PROGRESS`, so a committed key stays `COMPLETED`, and the same-key retry replays the `201`.
 
 **The one thing a client must never do** after an unknown outcome is retry with a **new** key. That makes it a new payment, so a transfer that already committed would be paid twice. This is why Stripe's SDKs generate the key once per logical payment and reuse it for every automatic retry.
 
@@ -261,6 +304,7 @@ lock_timeout 5s < statement_timeout 10s < request timeout 15s (+2s key release) 
 On `SIGINT`/`SIGTERM` the server stops accepting connections and waits for in-flight requests to finish before closing the database pool, so a rolling deploy doesn't cut transfers off mid-transaction.
 
 **In production this would be layered further:**
+
 - a lookup endpoint (e.g. `GET /transfers?idempotency_key=…`) so a client can check an outcome without retrying
 - a unique client reference per order, enforced by the database
 - daily reconciliation of ledger balances against bank settlement files
@@ -291,11 +335,11 @@ X-Webhook-Delivery-ID: a245bfa5-a8ec-42fd-a383-90ab645f8e42
 {"id":"0b6e…","type":"transfer.settled","created_at":"…","data":{"transfer_id":"…","from_account_id":"…","to_account_id":"…","amount":250,"currency":"GBP","reference":null,"created_at":"…"}}
 ```
 
-| Header                  | Meaning                                                                                 |
-| :---------------------- | :-------------------------------------------------------------------------------------- |
-| `X-Webhook-Timestamp`   | Unix seconds when this attempt was signed (every retry is signed afresh).                |
-| `X-Webhook-Signature`   | `sha256=` + hex `HMAC-SHA256(secret, timestamp + "." + raw body)`.                       |
-| `X-Webhook-Delivery-ID` | This delivery's ID (one per event per endpoint). Quote it to request a replay.           |
+| Header                  | Meaning                                                                        |
+| :---------------------- | :----------------------------------------------------------------------------- |
+| `X-Webhook-Timestamp`   | Unix seconds when this attempt was signed (every retry is signed afresh).      |
+| `X-Webhook-Signature`   | `sha256=` + hex `HMAC-SHA256(secret, timestamp + "." + raw body)`.             |
+| `X-Webhook-Delivery-ID` | This delivery's ID (one per event per endpoint). Quote it to request a replay. |
 
 ### 3. Verify Before Trusting
 
@@ -304,12 +348,24 @@ X-Webhook-Delivery-ID: a245bfa5-a8ec-42fd-a383-90ab645f8e42
 3. Reply `2xx` only after you have stored the event. Reply `4xx` to a bad signature.
 
 ```ts
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
-function verify(secret: string, timestamp: string, signature: string, rawBody: string): boolean {
+function verify(
+  secret: string,
+  timestamp: string,
+  signature: string,
+  rawBody: string,
+): boolean {
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
-  const expected = "sha256=" + createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex");
-  return expected.length === signature.length && timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+  const expected =
+    'sha256=' +
+    createHmac('sha256', secret)
+      .update(`${timestamp}.${rawBody}`)
+      .digest('hex');
+  return (
+    expected.length === signature.length &&
+    timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
+  );
 }
 ```
 
@@ -469,8 +525,9 @@ go-fintech-demo/
 │   └── 001_init.sql         # Isolated `ledger_demo` schema & 6 core tables
 ├── client-demo/
 │   ├── api.generated.ts     # Generated by `go2ts`
-│   ├── demo.ts              # End-to-end TypeScript client verification script
-│   └── package.json
+│   ├── demo.ts              # End-to-end TypeScript client + HMAC-verifying webhook receiver
+│   ├── package.json         # tsx + typescript (+ @types/node), exact versions
+│   └── tsconfig.json        # strict type checking (`npm run typecheck`)
 ├── .env.example             # Template for local settings (copy to gitignored .env)
 ├── .tool-versions           # Pinned Go & Node versions for asdf users
 ├── docker-compose.yml       # PostgreSQL 16 (port 5439) with healthcheck
